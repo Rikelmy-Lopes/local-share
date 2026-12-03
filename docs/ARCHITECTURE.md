@@ -58,24 +58,52 @@ local-share/
 - `SharedFile`: id, name, path, size.
 - `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(ShareError)`.
 - `ServerConfig`: port.
-- `ShareError`: typed errors (file not found, port in use, no network, I/O).
+- `Settings`: persisted user settings. Currently only the server port.
+- `ShareError`: typed errors (file not found, port in use, invalid port, server running, no network, I/O, internal command errors).
 - `Locale`: language code (`en`).
 - `TextKey`: all translation keys used by the program.
 
 ### Command pattern
 
 ```rust
-pub trait Command {}
+pub trait Command: 'static {}
 
 pub trait CommandHandler<C: Command> {
     fn handle(&self, command: C) -> Result<(), ShareError>;
 }
 ```
 
+The `CommandBus` dispatches by command type. It stores one type-erased handler per command type and looks it up with `TypeId`. The UI sends a command by value; the bus routes it to the registered handler.
+
+```rust
+type HandlerFn = Box<dyn Fn(Box<dyn Any>) -> Result<(), ShareError>>;
+
+pub struct CommandBus {
+    handlers: HashMap<TypeId, HandlerFn>,
+}
+
+impl CommandBus {
+    pub fn new() -> Self;
+
+    /// Register the handler for command type `C`.
+    /// Fails if a handler for `C` is already registered.
+    pub fn register<C: Command, H: CommandHandler<C> + 'static>(
+        &mut self,
+        handler: H,
+    ) -> Result<(), ShareError>;
+
+    /// Send a command to its handler.
+    /// Fails with `UnhandledCommand` if no handler is registered for `C`.
+    pub fn send<C: Command>(&self, command: C) -> Result<(), ShareError>;
+}
+```
+
 - A Command is a plain data struct.
-- Each handler has one responsibility.
-- `CommandBus` routes a Command to its handler.
-- The UI layer only knows `CommandBus`, the commands and `AppState`. It never touches `local-share-web`. Only the composition root wires the web crate.
+- Each command type has exactly one handler.
+- `register` stores a closure that downcasts the boxed command to `C`, then calls `handle`. A duplicate registration returns `CommandAlreadyRegistered`; the composition root treats that as a startup error.
+- `send` returns `UnhandledCommand` when the command type was never registered. Both `CommandAlreadyRegistered` and `UnhandledCommand` are internal errors: log them, do not show them to the user.
+- The bus is owned by the GUI thread, is not `Send` or `Sync`, and holds `Box<dyn Fn>` handlers. Handlers must not block the UI thread.
+- The UI layer only knows `CommandBus`, the commands and `AppState`. It never touches `local-share-web`. Only the composition root wires the web crate and calls `register`.
 
 ### Commands
 
@@ -86,7 +114,20 @@ pub trait CommandHandler<C: Command> {
 | `AddFiles` | Adds files to the share list |
 | `RemoveFile` | Removes one file from the list |
 | `ClearFiles` | Removes all files from the list |
-| `ChangePort` | Changes the port (server must be stopped) |
+| `ChangePort` | Validates and stores the new port. Rejected while the server is running |
+
+### Server port
+
+- Valid range: `1024` to `65535`, inclusive. Ports below `1024` are not allowed.
+- Default: `1024`.
+- The last accepted port is saved in `Settings` and restored on the next launch.
+- Persistence uses the `SettingsRepository` port. `local-share-gui` writes `settings.json` in the OS local app data directory. `local-share-core` never touches the file.
+- Windows: `%LOCALAPPDATA%\local-share\settings.json`. Linux: `$XDG_STATE_HOME/local-share/settings.json`, falling back to `~/.local/state/local-share/settings.json`.
+- The file is JSON with the persisted `Settings`. It is written atomically: write a temporary file, then rename it over the old one.
+- On startup, a missing or unreadable settings file falls back to `1024` and logs a warning. It does not block app start.
+- `ChangePort` validates the value first. An out-of-range or unparsable value returns `ShareError::InvalidPort` (`error.invalid_port`).
+- If the server is running, `ChangePort` returns `ShareError::ServerRunning` (`error.server_running_change_port`). The UI also disables the port field while the server runs; the command check is the authoritative rule.
+- Only an accepted port is persisted. A rejected value never replaces the saved port.
 
 ### Ports
 
@@ -95,6 +136,7 @@ pub trait CommandHandler<C: Command> {
 | `ServerPort` | Start and stop the HTTP server | `local-share-web` |
 | `NetworkInfoPort` | Get the local IP address | `local-share-web` |
 | `FileRepository` | Store and read shared files | `local-share-gui` (in-memory) |
+| `SettingsRepository` | Load and save persistent settings (port) | `local-share-gui` (`settings.json` in the OS local app data directory) |
 | `LocalePort` | Get the system language | `local-share-gui` |
 
 `FileRepository` has one in-memory instance. The composition root creates it and injects the same instance into the `local-share-core` handlers and into the `local-share-web` server. The website therefore reads the live file list.
@@ -164,6 +206,16 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 - Each frame: read `AppState`, draw widgets, send Commands for user actions.
 - Native file dialog with `rfd`.
 - Embeds `locales/*.json` and builds the `Translator`.
+
+## Logging
+
+- Uses `tracing` with a `tracing-subscriber` writer.
+- Logs go to the OS local app data directory:
+  - Windows: `%LOCALAPPDATA%\local-share\logs\local-share.log`.
+  - Linux: `$XDG_STATE_HOME/local-share/logs/local-share.log`, falling back to `~/.local/state/local-share/logs/local-share.log`.
+- The log file is appended to. A new file is started when the previous one exceeds 5 MB; keep the last 3 files.
+- In debug builds, logs also go to stderr.
+- Log at `warn` or `error` for recoverable failures, and `info` for lifecycle events (server start, stop, settings load). Never log file contents.
 
 ## Data flow
 

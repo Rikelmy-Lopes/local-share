@@ -65,5 +65,7 @@ Served at `/`. Plain HTML and CSS embedded in the binary. No JavaScript required
 | Error | Key | English text |
 |---|---|---|
 | Port in use | `error.port_in_use` | "Port already in use. Choose another port." |
+| Invalid port | `error.invalid_port` | "Enter a port between 1024 and 65535." |
+| Change port while running | `error.server_running_change_port` | "Stop the server before changing the port." |
 | No network | `error.no_network` | "No local network found." |
 | File missing | `error.file_not_found` | "File not found. It may have been moved or deleted." |

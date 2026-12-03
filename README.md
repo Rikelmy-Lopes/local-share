@@ -18,7 +18,7 @@ Desktop app (Windows and Linux) that shares files on your local network. It star
 1. Open Local Share.
 2. Add the files you want to share.
 3. Start the server.
-4. On another device, open the address shown in the app (example: `http://192.168.0.10:8080`).
+4. On another device, open the address shown in the app (example: `http://192.168.0.10:1024`).
 5. Download the files.
 
 ## Requirements
