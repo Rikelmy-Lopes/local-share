@@ -8,7 +8,7 @@ Local Share is made for trusted local networks. Anyone on the same network who k
 
 - The server listens only on the device local IP, not on the internet.
 - Only files added by the user can be downloaded.
-- Files are found by id. Paths from requests are never used.
+- A path from a request is only a lookup key in the shared list. The server never builds or opens a filesystem path from the request.
 - Files are read only. The server does not write to disk.
 - The server runs only while the user keeps it started.
 - The language code is never used to build a file path. Translations are embedded in the program at compile time.

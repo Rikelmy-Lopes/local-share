@@ -55,7 +55,7 @@ local-share/
 
 ### Domain
 
-- `SharedFile`: id, name, path, size.
+- `SharedFile`: name, absolute path, size. The path is the identity.
 - `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(ShareError)`.
 - `ServerConfig`: port.
 - `Settings`: persisted user settings. Currently only the server port.
@@ -103,7 +103,7 @@ impl CommandBus {
 - `register` stores a closure that downcasts the boxed command to `C`, then calls `handle`. A duplicate registration returns `CommandAlreadyRegistered`; the composition root treats that as a startup error.
 - `send` returns `UnhandledCommand` when the command type was never registered. Both `CommandAlreadyRegistered` and `UnhandledCommand` are internal errors: log them, do not show them to the user.
 - The bus is owned by the GUI thread, is not `Send` or `Sync`, and holds `Box<dyn Fn>` handlers. Handlers must not block the UI thread.
-- The UI layer only knows `CommandBus`, the commands and `AppState`. It never touches `local-share-web`. Only the composition root wires the web crate and calls `register`.
+- Only the composition root wires the web crate and calls `register`.
 
 ### Commands
 
@@ -125,8 +125,8 @@ impl CommandBus {
 - Windows: `%LOCALAPPDATA%\local-share\settings.json`. Linux: `$XDG_STATE_HOME/local-share/settings.json`, falling back to `~/.local/state/local-share/settings.json`.
 - The file is JSON with the persisted `Settings`. It is written atomically: write a temporary file, then rename it over the old one.
 - On startup, a missing or unreadable settings file falls back to `1024` and logs a warning. It does not block app start.
-- `ChangePort` validates the value first. An out-of-range or unparsable value returns `ShareError::InvalidPort` (`error.invalid_port`).
-- If the server is running, `ChangePort` returns `ShareError::ServerRunning` (`error.server_running_change_port`). The UI also disables the port field while the server runs; the command check is the authoritative rule.
+- `ChangePort` validates the value first. An out-of-range or unparsable value returns `ShareError::InvalidPort`.
+- If the server is running, `ChangePort` returns `ShareError::ServerRunning`. The command check is the authoritative rule.
 - Only an accepted port is persisted. A rejected value never replaces the saved port.
 
 ### Ports
@@ -140,6 +140,13 @@ impl CommandBus {
 | `LocalePort` | Get the system language | `local-share-gui` |
 
 `FileRepository` has one in-memory instance. The composition root creates it and injects the same instance into the `local-share-core` handlers and into the `local-share-web` server. The website therefore reads the live file list.
+
+### File identity
+
+- `SharedFile` has no generated id. The absolute path is the identity.
+- `FileRepository` stores one entry per path. Paths are normalized before they reach the repository. Duplicate detection follows the OS path rules.
+- Adding a path that is already in the list is a no-op. The existing entry stays and the list has no duplicate.
+- The file list is in memory only. It is not saved across restarts; a new launch starts with an empty list.
 
 ### AppState
 
@@ -196,7 +203,9 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 |---|---|---|
 | GET | `/` | HTML page with the file list |
 | GET | `/api/files` | JSON file list |
-| GET | `/files/{id}` | File download (streamed) |
+| GET | `/files/{*path}` | File download (streamed) |
+
+`{*path}` captures the full URL-encoded absolute path.
 
 Security rules for file access: [SECURITY.md](SECURITY.md).
 

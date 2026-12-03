@@ -42,9 +42,7 @@ Follows the system light or dark theme.
 
 ### Rules
 
-- The UI only sends Commands and reads `AppState`.
-- No business logic in the UI code.
-- Never block the UI thread.
+This document owns UI behavior. Architecture boundaries live in [ARCHITECTURE.md#command-pattern](ARCHITECTURE.md#command-pattern) and [ARCHITECTURE.md#gui-crate](ARCHITECTURE.md#gui-crate).
 
 ## Web page
 
