@@ -37,7 +37,7 @@ Verify both supported platforms when a change affects platform behavior.
 
 ## Documentation
 
-Read the matching doc before changing code. Each one is the single source of truth for its topic.
+Read the matching doc before changing code. Each one is the single source of truth for its topic. Do not duplicate rules or instructions across docs; put each rule in the doc that owns the topic and link from other docs.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crates, dependencies, architecture rules, code style, i18n and tests. Read before changing code.
 - [docs/UI-DESIGN.md](docs/UI-DESIGN.md): UI behavior and rules. Read before changing the UI.
