@@ -30,8 +30,8 @@ Rules:
 
 - Dependencies point inward only. `local-share-core` never depends on the other crates.
 - `local-share-core` has no UI, no HTTP and no I/O dependencies (no `egui`, `eframe`, `axum`, `tokio`).
-- `local-share-web` and `local-share-gui` never depend on each other's internals. The GUI only uses the public API of the web crate.
-- The GUI crate is the composition root. It creates the implementations and connects everything.
+- `local-share-web` and `local-share-gui` never depend on each other's internals. The GUI crate only uses the public API of the web crate.
+- The GUI crate is the composition root. Its composition-root code creates the implementations and connects everything. The UI layer is separate: it only knows `CommandBus`, the commands and `AppState`, never `local-share-web`.
 - No global mutable state. Shared state lives in `AppState`.
 - Program code lives only inside `crates/`.
 
@@ -75,7 +75,7 @@ pub trait CommandHandler<C: Command> {
 - A Command is a plain data struct.
 - Each handler has one responsibility.
 - `CommandBus` routes a Command to its handler.
-- The UI only knows `CommandBus` and the commands.
+- The UI layer only knows `CommandBus`, the commands and `AppState`. It never touches `local-share-web`. Only the composition root wires the web crate.
 
 ### Commands
 
@@ -96,6 +96,8 @@ pub trait CommandHandler<C: Command> {
 | `NetworkInfoPort` | Get the local IP address | `local-share-web` |
 | `FileRepository` | Store and read shared files | `local-share-gui` (in-memory) |
 | `LocalePort` | Get the system language | `local-share-gui` |
+
+`FileRepository` has one in-memory instance. The composition root creates it and injects the same instance into the `local-share-core` handlers and into the `local-share-web` server. The website therefore reads the live file list.
 
 ### AppState
 
@@ -205,7 +207,7 @@ User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web c
 | Crate | Dependency | Use |
 |---|---|---|
 | `local-share-core` | `thiserror` | Typed errors |
-| `local-share-core` | `serde_json` | Read translation files |
+| `local-share-core` | `serde_json` | Parse embedded translation JSON strings |
 | `local-share-web` | `axum`, `tokio`, `tower-http` | HTTP server and file streaming |
 | `local-share-web` | `local-ip-address` | Find device IP |
 | `local-share-gui` | `eframe` / `egui` | UI |
