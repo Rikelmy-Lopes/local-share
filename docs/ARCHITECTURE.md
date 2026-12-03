@@ -49,7 +49,7 @@ local-share/
 ### Domain
 
 - `SharedFile`: id, name, path, size.
-- `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(message)`.
+- `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(ShareError)`.
 - `ServerConfig`: port.
 - `ShareError`: typed errors (file not found, port in use, no network, I/O). Each error has a translation key, not text.
 - `Locale`: language code (`en`).
@@ -128,6 +128,7 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 - No user-visible text in code. Use `TextKey` only.
 - Every `TextKey` must exist in `locales/en.json`.
 - Domain errors carry keys, not text.
+- `ServerStatus` and `AppState` never store translated text. They store `ShareError` (which has a `TextKey`). The UI and the website translate the key when they draw it.
 - To add a language: create `locales/<code>.json` with the same keys as `en.json`, add the code to the supported list in `local-share-core`, and add tests.
 
 ## Web crate
@@ -137,6 +138,7 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 - Local IP detection with `local-ip-address`.
 - Reads shared files only through the `FileRepository` port.
 - Website texts come from the `Translator`. No hard-coded text.
+- Route handlers are plain functions that receive data and return data (status, headers, body). `axum` only connects them to HTTP. This lets unit tests call them without a server.
 
 ### HTTP routes
 
@@ -171,8 +173,11 @@ User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web c
 | Crate | Test type | Rules |
 |---|---|---|
 | `local-share-core` | Unit | Pure logic. Handlers with fake ports. No I/O |
-| `local-share-web` | Integration | Random free port, temporary files |
-| `local-share-gui` | None | Keep it thin. Logic goes to `local-share-core` |
+| `local-share-web` | Unit | Routes and page building tested as plain functions with fake ports. No server, no network, no disk |
+| `local-share-gui` | Unit | Only code that does not use `egui` or `eframe`. Drawing code has no tests, so it must hold no logic |
+
+- Integration tests are not allowed.
+- Every UI change that has logic must move that logic to `local-share-core` and test it there. The GUI crate only draws widgets and sends Commands.
 
 - Every new feature and bug fix has unit tests.
 - Tests never depend on the UI.

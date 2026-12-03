@@ -28,9 +28,11 @@ Before finishing any task, `fmt`, `clippy` and `test` must pass.
 
 - Every new feature must have unit tests.
 - Every bug fix must have a unit test that fails before the fix and passes after it.
-- Tests must not depend on the UI. Do not import `egui` or `eframe` in tests.
-- Test the business rules and the command handlers in `local-share-core` with fake ports (no network, no disk).
-- `local-share-web` tests use a random free port and temporary files.
+- Only unit tests are allowed. Integration tests are not allowed.
+- No test may depend on the UI. Do not import `egui` or `eframe` in tests.
+- No test may use the real network, the real disk or a real server. Use fake ports.
+- Test the business rules and the command handlers in `local-share-core` with fake ports.
+- `local-share-web` and `local-share-gui` keep their logic small. Any logic that can be tested without the UI, the network or the disk goes to `local-share-core`.
 - A task without tests is not finished.
 
 ## Localization (i18n)

@@ -22,7 +22,7 @@
 | Server stopped | Port field enabled. Button shows **Start**. |
 | Server running | Port field disabled. Button shows **Stop**. |
 | No files | List shows "No files added". |
-| Error | Message shown in red in the message bar. |
+| Error | The error key is translated and shown in red in the message bar. |
 | Add files | Native file dialog. Multiple selection. |
 | Drag and drop | Dropped files are added to the list. |
 | Copy | Copies the address to the clipboard. |

@@ -38,7 +38,7 @@ cargo run --release -p local-share-gui
 cargo test
 ```
 
-Every new feature and bug fix must have unit tests that do not depend on the UI.
+Only unit tests are used. They do not depend on the UI, the network or the disk.
 
 ## Documentation
 
