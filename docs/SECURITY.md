@@ -15,8 +15,6 @@ Local Share is made for trusted local networks. Anyone on the same network who k
 
 ## Recommendations
 
-- Use on private networks only.
-- Stop the server when done.
 - Do not share sensitive files on public Wi-Fi.
 
 ## Report a vulnerability

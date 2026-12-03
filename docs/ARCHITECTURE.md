@@ -2,10 +2,11 @@
 
 ## Style
 
-- SOLID and Clean Architecture.
+- SOLID and Clean Architecture: business rules at the center, UI and I/O at the boundary.
 - Command pattern for all UI actions.
-- Small functions with one purpose.
 - Clear names. No abbreviations.
+- Rust naming: `snake_case` for functions, variables and modules; `UpperCamelCase` for types and traits; `SCREAMING_SNAKE_CASE` for constants.
+- `cargo fmt` formatting.
 - Prefer traits and composition over concrete types.
 - Comments explain why, not what.
 - Public items have doc comments.
@@ -102,7 +103,7 @@ impl CommandBus {
 - Each command type has exactly one handler.
 - `register` stores a closure that downcasts the boxed command to `C`, then calls `handle`. A duplicate registration returns `CommandAlreadyRegistered`; the composition root treats that as a startup error.
 - `send` returns `UnhandledCommand` when the command type was never registered. Both `CommandAlreadyRegistered` and `UnhandledCommand` are internal errors: log them, do not show them to the user.
-- The bus is owned by the GUI thread, is not `Send` or `Sync`, and holds `Box<dyn Fn>` handlers. Handlers must not block the UI thread.
+- The bus is owned by the GUI thread, is not `Send` or `Sync`, and holds `Box<dyn Fn>` handlers.
 - Only the composition root wires the web crate and calls `register`.
 
 ### Commands
@@ -115,6 +116,16 @@ impl CommandBus {
 | `RemoveFile` | Removes one file from the list |
 | `ClearFiles` | Removes all files from the list |
 | `ChangePort` | Validates and stores the new port. Rejected while the server is running |
+
+### Error handling
+
+- Handle every `Result`. Do not discard a failure without a log entry.
+- Return `ShareError` at command and port boundaries. Map I/O, HTTP and framework errors into typed variants.
+- Log the diagnostic detail. Show the user a translated key with an actionable message.
+- Do not expose internal command errors to the user.
+- Treat a missing file, a busy port, an invalid port, a running server and no network as separate errors.
+- Validate external input at the boundary: user input, settings files and HTTP requests.
+- Never report partial data as success.
 
 ### Server port
 
@@ -138,6 +149,8 @@ impl CommandBus {
 | `FileRepository` | Store and read shared files | `local-share-gui` (in-memory) |
 | `SettingsRepository` | Load and save persistent settings (port) | `local-share-gui` (`settings.json` in the OS local app data directory) |
 | `LocalePort` | Get the system language | `local-share-gui` |
+
+Ports follow the application needs. Do not copy a framework API into a port.
 
 `FileRepository` has one in-memory instance. The composition root creates it and injects the same instance into the `local-share-core` handlers and into the `local-share-web` server. The website therefore reads the live file list.
 
@@ -187,6 +200,7 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 - Every `TextKey` must exist in `locales/en.json`.
 - Domain errors carry keys, not text.
 - `ServerStatus` and `AppState` never store translated text. They store `ShareError` (which has a `TextKey`). The UI and the website translate the key when they draw it.
+- Format numbers, file sizes, dates and plural forms with the active locale.
 - To add a language: create `locales/<code>.json` with the same keys as `en.json`, add the code to the supported list in `local-share-core`, and add tests.
 
 ## Web crate
@@ -216,7 +230,24 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 - Native file dialog with `rfd`.
 - Embeds `locales/*.json` and builds the `Translator`.
 
-## Logging
+## Performance
+
+- Keep the UI responsive while the server starts, files are added and downloads stream.
+- Avoid unnecessary allocations and copies.
+- Do not read a file more than once to serve one download.
+- Cache only data with clear validity and invalidation rules.
+- Measure before adding concurrency or optimization.
+
+## Cross-platform
+
+- Build for Windows and Linux.
+- Isolate OS-specific behavior behind ports or small helpers.
+- Use platform-aware APIs for application data and configuration paths.
+- Do not assume Windows drive letters or path separators.
+- Do not assume a Linux distribution, shell or package manager.
+- Handle differences in path rules, locale detection and network interfaces explicitly.
+
+## Logging and configuration
 
 - Uses `tracing` with a `tracing-subscriber` writer.
 - Logs go to the OS local app data directory:
@@ -225,6 +256,9 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 - The log file is appended to. A new file is started when the previous one exceeds 5 MB; keep the last 3 files.
 - In debug builds, logs also go to stderr.
 - Log at `warn` or `error` for recoverable failures, and `info` for lifecycle events (server start, stop, settings load). Never log file contents.
+- Never write generated files into the installation directory.
+- Do not log full shared file paths unless needed for diagnosis.
+- Missing, invalid or outdated settings use safe defaults and log a warning.
 
 ## Data flow
 
@@ -235,6 +269,15 @@ User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web c
                                    AppState ─► GUI (next frame)
 ```
 
+## Concurrency and responsiveness
+
+- Do not perform disk, network or other blocking work on the UI thread. The native file dialog is the only modal exception.
+- Command handlers do short orchestration. Move long work to a worker or the server thread.
+- Start and stop the server on its own thread. A stop must join the thread before a new start.
+- Stream downloads. Do not load a whole file into memory.
+- Prefer completion signals over polling loops.
+- Report progress for operations with meaningful stages.
+
 ## Tests
 
 | Crate | Test type | Rules |
@@ -244,20 +287,32 @@ User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web c
 | `local-share-gui` | Unit | Only code that does not use `egui` or `eframe`. Drawing code has no tests, so it must hold no logic |
 
 - Integration tests are not allowed.
-- Every new feature must have unit tests.
-- Every bug fix must have a unit test that fails before the fix and passes after it.
-- A task without tests is not finished.
+- Every new feature and bug fix must have a unit test. A bug fix test must fail before the fix and pass after it.
 - Tests never depend on the UI. Do not import `egui` or `eframe` in tests.
 - Tests never use the real network, the real disk or a real server. Use fake ports.
 - Every UI change that has logic must move that logic to `local-share-core` and test it there. The GUI crate only draws widgets and sends Commands.
 - Business rules must be testable using only `local-share-core`.
+- Include empty, malformed, missing and unexpected input cases.
+- Keep tests deterministic.
+- Put tests next to the code in the conventional Rust test module.
 - i18n unit tests (in `local-share-core`): lookup, fallback to `en`, missing key, placeholders, and a check that every `TextKey` exists in `locales/en.json`.
+
+## Single Responsibility
+
+- A responsibility is one reason to change.
+- A crate or folder covers one cohesive area.
+- A file covers one concept and its closely related helpers.
+- A function has one purpose.
+- Keep closely related types together when they change together.
+- Split a file when it gains a second responsibility. Do not split to reduce the file count.
+- Do not add an abstraction without a concrete need.
 
 ## SOLID
 
+Single Responsibility is detailed in [Single Responsibility](#single-responsibility). The table covers the other principles.
+
 | Principle | Use |
 |---|---|
-| Single Responsibility | One crate per concern. One handler per command |
 | Open/Closed | New feature = new command and handler |
 | Liskov | Any port implementation can be swapped (fakes in tests) |
 | Interface Segregation | Small ports with one purpose |
