@@ -56,11 +56,12 @@ local-share/
 
 ### Domain
 
-- `SharedFile`: name, absolute path, size. The path is the identity.
+- `SharedEntry`: name, absolute path, kind, size. The path is the identity. Size applies to files only.
+- `SharedEntryKind`: `File` or `Folder`.
 - `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(ShareError)`.
 - `ServerConfig`: port.
 - `Settings`: persisted user settings. Currently only the server port.
-- `ShareError`: typed errors (file not found, port in use, invalid port, server running, no network, I/O, internal command errors).
+- `ShareError`: typed errors (entry not found, port in use, invalid port, server running, no network, I/O, internal command errors).
 - `Locale`: language code (`en`).
 - `TextKey`: all translation keys used by the program.
 
@@ -112,9 +113,9 @@ impl CommandBus {
 |---|---|
 | `StartServer` | Gets the local IP and starts the server |
 | `StopServer` | Stops the server |
-| `AddFiles` | Adds files to the share list |
-| `RemoveFile` | Removes one file from the list |
-| `ClearFiles` | Removes all files from the list |
+| `AddEntries` | Adds files and folders to the share list |
+| `RemoveEntry` | Removes one file or folder from the list |
+| `ClearEntries` | Removes all entries from the list |
 | `ChangePort` | Validates and stores the new port. Rejected while the server is running |
 
 ### Error handling
@@ -123,7 +124,7 @@ impl CommandBus {
 - Return `ShareError` at command and port boundaries. Map I/O, HTTP and framework errors into typed variants.
 - Log the diagnostic detail. Show the user a translated key with an actionable message.
 - Do not expose internal command errors to the user.
-- Treat a missing file, a busy port, an invalid port, a running server and no network as separate errors.
+- Treat a missing entry, a busy port, an invalid port, a running server and no network as separate errors.
 - Validate external input at the boundary: user input, settings files and HTTP requests.
 - Never report partial data as success.
 
@@ -146,24 +147,25 @@ impl CommandBus {
 |---|---|---|
 | `ServerPort` | Start and stop the HTTP server | `local-share-web` |
 | `NetworkInfoPort` | Get the local IP address | `local-share-web` |
-| `FileRepository` | Store and read shared files | `local-share-gui` (in-memory) |
+| `SharedEntryRepository` | Store and read shared entries (files and folders) | `local-share-gui` (in-memory) |
 | `SettingsRepository` | Load and save persistent settings (port) | `local-share-gui` (`settings.json` in the OS local app data directory) |
 | `LocalePort` | Get the system language | `local-share-gui` |
 
 Ports follow the application needs. Do not copy a framework API into a port.
 
-`FileRepository` has one in-memory instance. The composition root creates it and injects the same instance into the `local-share-core` handlers and into the `local-share-web` server. The website therefore reads the live file list.
+`SharedEntryRepository` has one in-memory instance. The composition root creates it and injects the same instance into the `local-share-core` handlers and into the `local-share-web` server. The website therefore reads the live entry list.
 
-### File identity
+### Entry identity
 
-- `SharedFile` has no generated id. The absolute path is the identity.
-- `FileRepository` stores one entry per path. Paths are normalized before they reach the repository. Duplicate detection follows the OS path rules.
+- `SharedEntry` has no generated id. The absolute path is the identity.
+- `SharedEntryRepository` stores one entry per path. Paths are normalized before they reach the repository. Duplicate detection follows the OS path rules.
 - Adding a path that is already in the list is a no-op. The existing entry stays and the list has no duplicate.
-- The file list is in memory only. It is not saved across restarts; a new launch starts with an empty list.
+- A folder entry covers its whole subtree. Subfolders are not added as separate entries.
+- The entry list is in memory only. It is not saved across restarts; a new launch starts with an empty list.
 
 ### AppState
 
-Shared state (`Arc<RwLock<...>>`) with the file list, server status, address and last error. Handlers write to it. The UI reads from it.
+Shared state (`Arc<RwLock<...>>`) with the entry list, server status, address and last error. Handlers write to it. The UI reads from it.
 
 ## Localization (i18n)
 
@@ -183,7 +185,7 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
   "server.status.stopped": "Stopped",
   "server.status.running": "Running",
   "server.address": "Open {address} on another device",
-  "files.empty": "No files added",
+  "entries.empty": "No files or folders added",
   "error.port_in_use": "Port already in use. Choose another port."
 }
 ```
@@ -208,15 +210,17 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 - HTTP server with `axum` on a `tokio` runtime (own thread).
 - Website: HTML and CSS embedded in the binary.
 - Local IP detection with `local-ip-address`.
-- Reads shared files only through the `FileRepository` port.
+- Reads shared entries only through the `SharedEntryRepository` port.
 - Route handlers are plain functions that receive data and return data (status, headers, body). `axum` only connects them to HTTP. This lets unit tests call them without a server.
 
 ### HTTP routes
 
 | Method | Route | Response |
 |---|---|---|
-| GET | `/` | HTML page with the file list |
-| GET | `/api/files` | JSON file list |
+| GET | `/` | HTML page with the shared entry list |
+| GET | `/browse/{*path}` | HTML page with folder contents |
+| GET | `/api/entries` | JSON shared entry list |
+| GET | `/api/browse/{*path}` | JSON folder contents |
 | GET | `/files/{*path}` | File download (streamed) |
 
 `{*path}` captures the full URL-encoded absolute path.
@@ -232,7 +236,7 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 
 ## Performance
 
-- Keep the UI responsive while the server starts, files are added and downloads stream.
+- Keep the UI responsive while the server starts, entries are added and downloads stream.
 - Avoid unnecessary allocations and copies.
 - Do not read a file more than once to serve one download.
 - Cache only data with clear validity and invalidation rules.
@@ -257,7 +261,7 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 - In debug builds, logs also go to stderr.
 - Log at `warn` or `error` for recoverable failures, and `info` for lifecycle events (server start, stop, settings load). Never log file contents.
 - Never write generated files into the installation directory.
-- Do not log full shared file paths unless needed for diagnosis.
+- Do not log full shared entry paths unless needed for diagnosis.
 - Missing, invalid or outdated settings use safe defaults and log a warning.
 
 ## Data flow

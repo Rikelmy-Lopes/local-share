@@ -4,7 +4,7 @@ Rules for AI agents working on this project.
 
 ## Project
 
-Local Share: Rust desktop app (eframe/egui) that runs a local HTTP server to share files on the local network.
+Local Share: Rust desktop app (eframe/egui) that runs a local HTTP server to share files and folders on the local network.
 
 Rules here cover workflow and agent process. Architecture, UI and security rules live in their docs and are not repeated.
 

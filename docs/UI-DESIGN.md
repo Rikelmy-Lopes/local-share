@@ -11,8 +11,8 @@
 ### Elements
 
 1. Status: server status, address, port field, Start/Stop button.
-2. File list: name, size, remove button per file.
-3. Actions: Add files, Clear, Copy address.
+2. Entry list: name, type or size, remove button per entry.
+3. Actions: Add files, Add folder, Clear, Copy address.
 4. Message bar: last error or info.
 
 ### Behavior
@@ -21,10 +21,12 @@
 |---|---|
 | Server stopped | Port field enabled. Button shows **Start**. |
 | Server running | Port field disabled. Button shows **Stop**. |
-| No files | List shows "No files added". |
+| No entries | List shows "No files or folders added". |
 | Error | The error key is translated and shown in red in the message bar. |
 | Add files | Native file dialog. Multiple selection. |
-| Drag and drop | Dropped files are added to the list. |
+| Add folder | Native folder dialog. One folder per selection. |
+| Folder entry | Shows name and remove button. No size. |
+| Drag and drop | Dropped files and folders are added to the list. |
 | Copy | Copies the address to the clipboard. |
 
 ### Status colors
@@ -49,8 +51,12 @@ This document owns UI behavior. Architecture boundaries live in [ARCHITECTURE.md
 Served at `/`. Plain HTML and CSS embedded in the binary. No JavaScript required.
 
 - Responsive (phone and desktop).
-- One row per file: name, size, download link.
-- Empty list shows "No files available".
+- Root page lists shared entries.
+- File row: name, size, download link.
+- Folder row: name, link to browse its contents.
+- Folder page: breadcrumb, parent link, subfolders and files.
+- Empty root shows "No files or folders available".
+- Empty folder shows "This folder is empty".
 
 ## Localization
 
@@ -66,4 +72,4 @@ Served at `/`. Plain HTML and CSS embedded in the binary. No JavaScript required
 | Invalid port | `error.invalid_port` | "Enter a port between 1024 and 65535." |
 | Change port while running | `error.server_running_change_port` | "Stop the server before changing the port." |
 | No network | `error.no_network` | "No local network found." |
-| File missing | `error.file_not_found` | "File not found. It may have been moved or deleted." |
+| Entry missing | `error.entry_not_found` | "File or folder not found. It may have been moved or deleted." |
