@@ -6,6 +6,7 @@ Desktop app (Windows and Linux) that shares files on your local network. It star
 
 - GUI built with Rust and eframe (egui)
 - Workspace with 3 crates: core (business rules), web (website and server), gui
+- Localization (i18n) with JSON files in `locales/`. Fallback language: English. Supported language for now: English
 - Starts and stops a local server
 - Shows the server address (IP and port)
 - Add and remove files to share

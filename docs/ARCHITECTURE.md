@@ -36,6 +36,8 @@ local-share/
 ├── AGENTS.md
 ├── README.md
 ├── docs/
+├── locales/
+│   └── en.json
 └── crates/
     ├── local-share-core/
     ├── local-share-web/
@@ -49,7 +51,9 @@ local-share/
 - `SharedFile`: id, name, path, size.
 - `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(message)`.
 - `ServerConfig`: port.
-- `ShareError`: typed errors (file not found, port in use, no network, I/O).
+- `ShareError`: typed errors (file not found, port in use, no network, I/O). Each error has a translation key, not text.
+- `Locale`: language code (`en`).
+- `TextKey`: all translation keys used by the program.
 
 ### Command pattern
 
@@ -84,10 +88,47 @@ pub trait CommandHandler<C: Command> {
 | `ServerPort` | Start and stop the HTTP server | `local-share-web` |
 | `NetworkInfoPort` | Get the local IP address | `local-share-web` |
 | `FileRepository` | Store and read shared files | `local-share-gui` (in-memory) |
+| `LocalePort` | Get the system language | `local-share-gui` |
 
 ### AppState
 
 Shared state (`Arc<RwLock<...>>`) with the file list, server status, address and last error. Handlers write to it. The UI reads from it.
+
+## Localization (i18n)
+
+- Translations are `.json` files in `locales/` at the workspace root. One file per language, named by language code (`en.json`).
+- Supported languages: `en` (English) only, for now.
+- Fallback language: `en`.
+- `local-share-core` has `Locale`, `TextKey` and `Translator` (pure logic, no file access).
+- `local-share-gui` embeds the JSON files at compile time (`include_str!`) and builds the `Translator`. The same `Translator` is shared with `local-share-web`.
+- The language comes from `LocalePort` (system language). If it is not supported, `en` is used.
+
+### File format
+
+Flat JSON. Keys use dots. Placeholders use `{name}`.
+
+```json
+{
+  "server.status.stopped": "Stopped",
+  "server.status.running": "Running",
+  "server.address": "Open {address} on another device",
+  "files.empty": "No files added",
+  "error.port_in_use": "Port already in use. Choose another port."
+}
+```
+
+### Lookup order
+
+1. Key in the current language.
+2. Key in `en`.
+3. The key itself, and a warning in the log.
+
+### Rules
+
+- No user-visible text in code. Use `TextKey` only.
+- Every `TextKey` must exist in `locales/en.json`.
+- Domain errors carry keys, not text.
+- To add a language: create `locales/<code>.json` with the same keys as `en.json`, add the code to the supported list in `local-share-core`, and add tests.
 
 ## Web crate
 
@@ -95,6 +136,7 @@ Shared state (`Arc<RwLock<...>>`) with the file list, server status, address and
 - Website: HTML and CSS embedded in the binary.
 - Local IP detection with `local-ip-address`.
 - Reads shared files only through the `FileRepository` port.
+- Website texts come from the `Translator`. No hard-coded text.
 
 ### HTTP routes
 
@@ -111,6 +153,8 @@ Files are found by `id`, never by a path from the request.
 - `eframe::App` implementation.
 - Each frame: read `AppState`, draw widgets, send Commands for user actions.
 - Native file dialog with `rfd`.
+- Embeds `locales/*.json` and builds the `Translator`.
+- All texts come from the `Translator`. No hard-coded text.
 - No business logic.
 
 ## Data flow
@@ -133,6 +177,7 @@ User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web c
 - Every new feature and bug fix has unit tests.
 - Tests never depend on the UI.
 - Business rules must be testable using only `local-share-core`.
+- i18n unit tests (in `local-share-core`): lookup, fallback to `en`, missing key, placeholders, and a check that every `TextKey` exists in `locales/en.json`.
 
 ## SOLID
 
@@ -149,8 +194,10 @@ User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web c
 | Crate | Dependency | Use |
 |---|---|---|
 | `local-share-core` | `thiserror` | Typed errors |
+| `local-share-core` | `serde_json` | Read translation files |
 | `local-share-web` | `axum`, `tokio`, `tower-http` | HTTP server and file streaming |
 | `local-share-web` | `local-ip-address` | Find device IP |
 | `local-share-gui` | `eframe` / `egui` | UI |
 | `local-share-gui` | `rfd` | File dialog |
+| `local-share-gui` | `sys-locale` | System language |
 | all | `tracing` | Logs |

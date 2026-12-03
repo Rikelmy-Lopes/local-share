@@ -33,6 +33,16 @@ Before finishing any task, `fmt`, `clippy` and `test` must pass.
 - `local-share-web` tests use a random free port and temporary files.
 - A task without tests is not finished.
 
+## Localization (i18n)
+
+- All user-visible text uses translation keys (`TextKey`). No hard-coded text in the UI, the website or errors.
+- Translations are `.json` files in `locales/` (example: `locales/en.json`).
+- Fallback language: `en`. Supported language for now: `en` only.
+- Every new key must be added to `locales/en.json`.
+- Domain errors carry keys, not text.
+- Changes to i18n logic need unit tests in `local-share-core`.
+- Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Project structure
 
 - The program lives in `crates/` and has 3 crates:
@@ -75,6 +85,7 @@ Before finishing any task, `fmt`, `clippy` and `test` must pass.
 
 - Do not add dependencies without a reason.
 - Do not use global mutable state.
+- Do not write user-visible text directly in code.
 - Do not block the UI thread.
 - Do not expose paths outside the shared files list.
 - Do not add dependencies to `local-share-core` that need I/O or a UI.

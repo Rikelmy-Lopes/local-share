@@ -54,10 +54,17 @@ Served at `/`. Plain HTML and CSS embedded in the binary. No JavaScript required
 - One row per file: name, size, download link.
 - Empty list shows "No files available".
 
+## Localization
+
+- All texts in the app and on the web page come from translation keys.
+- Texts are in `locales/<code>.json`. Fallback language: `en`. Supported language for now: `en` only.
+- The texts shown in this document are the English values.
+- Layouts must not depend on text length.
+
 ## Error messages
 
-| Error | Message |
-|---|---|
-| Port in use | "Port already in use. Choose another port." |
-| No network | "No local network found." |
-| File missing | "File not found. It may have been moved or deleted." |
+| Error | Key | English text |
+|---|---|---|
+| Port in use | `error.port_in_use` | "Port already in use. Choose another port." |
+| No network | `error.no_network` | "No local network found." |
+| File missing | `error.file_not_found` | "File not found. It may have been moved or deleted." |
