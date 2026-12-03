@@ -12,7 +12,6 @@ Local Share is made for trusted local networks. Anyone on the same network who k
 - Files are read only. The server does not write to disk.
 - The server runs only while the user keeps it started.
 - The language code is never used to build a file path. Translations are embedded in the program at compile time.
-- Security fixes must have unit tests.
 
 ## Recommendations
 

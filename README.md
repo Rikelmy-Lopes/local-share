@@ -38,7 +38,7 @@ cargo run --release -p local-share-gui
 cargo test
 ```
 
-Only unit tests are used. They do not depend on the UI, the network or the disk.
+Test rules: [docs/ARCHITECTURE.md#tests](docs/ARCHITECTURE.md#tests).
 
 ## Documentation
 

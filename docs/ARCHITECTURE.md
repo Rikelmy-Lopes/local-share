@@ -2,9 +2,14 @@
 
 ## Style
 
-- SOLID
-- Clean Architecture
-- Command pattern for all UI actions
+- SOLID and Clean Architecture.
+- Command pattern for all UI actions.
+- Small functions with one purpose.
+- Clear names. No abbreviations.
+- Prefer traits and composition over concrete types.
+- Comments explain why, not what.
+- Public items have doc comments.
+- No `unwrap()` or `expect()` in non-test code. Use typed errors.
 
 ## Crates
 
@@ -27,6 +32,8 @@ Rules:
 - `local-share-core` has no UI, no HTTP and no I/O dependencies (no `egui`, `eframe`, `axum`, `tokio`).
 - `local-share-web` and `local-share-gui` never depend on each other's internals. The GUI only uses the public API of the web crate.
 - The GUI crate is the composition root. It creates the implementations and connects everything.
+- No global mutable state. Shared state lives in `AppState`.
+- Program code lives only inside `crates/`.
 
 ## Folder structure
 
@@ -51,7 +58,7 @@ local-share/
 - `SharedFile`: id, name, path, size.
 - `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(ShareError)`.
 - `ServerConfig`: port.
-- `ShareError`: typed errors (file not found, port in use, no network, I/O). Each error has a translation key, not text.
+- `ShareError`: typed errors (file not found, port in use, no network, I/O).
 - `Locale`: language code (`en`).
 - `TextKey`: all translation keys used by the program.
 
@@ -137,7 +144,6 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 - Website: HTML and CSS embedded in the binary.
 - Local IP detection with `local-ip-address`.
 - Reads shared files only through the `FileRepository` port.
-- Website texts come from the `Translator`. No hard-coded text.
 - Route handlers are plain functions that receive data and return data (status, headers, body). `axum` only connects them to HTTP. This lets unit tests call them without a server.
 
 ### HTTP routes
@@ -148,7 +154,7 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 | GET | `/api/files` | JSON file list |
 | GET | `/files/{id}` | File download (streamed) |
 
-Files are found by `id`, never by a path from the request.
+Security rules for file access: [SECURITY.md](SECURITY.md).
 
 ## GUI crate
 
@@ -156,8 +162,6 @@ Files are found by `id`, never by a path from the request.
 - Each frame: read `AppState`, draw widgets, send Commands for user actions.
 - Native file dialog with `rfd`.
 - Embeds `locales/*.json` and builds the `Translator`.
-- All texts come from the `Translator`. No hard-coded text.
-- No business logic.
 
 ## Data flow
 
@@ -177,10 +181,12 @@ User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web c
 | `local-share-gui` | Unit | Only code that does not use `egui` or `eframe`. Drawing code has no tests, so it must hold no logic |
 
 - Integration tests are not allowed.
+- Every new feature must have unit tests.
+- Every bug fix must have a unit test that fails before the fix and passes after it.
+- A task without tests is not finished.
+- Tests never depend on the UI. Do not import `egui` or `eframe` in tests.
+- Tests never use the real network, the real disk or a real server. Use fake ports.
 - Every UI change that has logic must move that logic to `local-share-core` and test it there. The GUI crate only draws widgets and sends Commands.
-
-- Every new feature and bug fix has unit tests.
-- Tests never depend on the UI.
 - Business rules must be testable using only `local-share-core`.
 - i18n unit tests (in `local-share-core`): lookup, fallback to `en`, missing key, placeholders, and a check that every `TextKey` exists in `locales/en.json`.
 
@@ -206,3 +212,5 @@ User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web c
 | `local-share-gui` | `rfd` | File dialog |
 | `local-share-gui` | `sys-locale` | System language |
 | all | `tracing` | Logs |
+
+Do not add a dependency without a reason.

@@ -56,8 +56,7 @@ Served at `/`. Plain HTML and CSS embedded in the binary. No JavaScript required
 
 ## Localization
 
-- All texts in the app and on the web page come from translation keys.
-- Texts are in `locales/<code>.json`. Fallback language: `en`. Supported language for now: `en` only.
+- All texts in the app and on the web page come from translation keys. Rules: [ARCHITECTURE.md#localization-i18n](ARCHITECTURE.md#localization-i18n).
 - The texts shown in this document are the English values.
 - Layouts must not depend on text length.
 
