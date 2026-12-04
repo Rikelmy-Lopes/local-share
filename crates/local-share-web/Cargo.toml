@@ -1,0 +1,18 @@
+[package]
+name = "local-share-web"
+description = "Website and HTTP server for Local Share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+local-share-core = { path = "../local-share-core" }
+axum.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tower-http.workspace = true
+local-ip-address.workspace = true
+serde_json.workspace = true
+tracing.workspace = true

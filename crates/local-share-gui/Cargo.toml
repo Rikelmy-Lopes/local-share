@@ -1,0 +1,21 @@
+[package]
+name = "local-share-gui"
+description = "Desktop UI and composition root for Local Share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "local-share-gui"
+path = "src/main.rs"
+
+[dependencies]
+local-share-core = { path = "../local-share-core" }
+local-share-web = { path = "../local-share-web" }
+eframe.workspace = true
+rfd.workspace = true
+sys-locale.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

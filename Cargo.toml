@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/local-share-core",
+    "crates/local-share-web",
+    "crates/local-share-gui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Rikelmy Lopes"]
+repository = ""
+
+[workspace.dependencies]
+thiserror = "2"
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "fs", "sync"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.6", features = ["limit"] }
+local-ip-address = "0.6"
+eframe = "0.37"
+rfd = "0.17"
+sys-locale = "0.3"

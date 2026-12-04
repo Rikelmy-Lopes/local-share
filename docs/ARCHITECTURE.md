@@ -32,7 +32,7 @@ Rules:
 - Dependencies point inward only. `local-share-core` never depends on the other crates.
 - `local-share-core` has no UI, no HTTP and no I/O dependencies (no `egui`, `eframe`, `axum`, `tokio`).
 - `local-share-web` and `local-share-gui` never depend on each other's internals. The GUI crate only uses the public API of the web crate.
-- The GUI crate is the composition root. Its composition-root code creates the implementations and connects everything. The UI layer is separate: it only knows `CommandBus`, the commands and `AppState`, never `local-share-web`.
+- The GUI crate is the composition root. Its composition-root code creates the implementations and connects everything. The UI layer is separate: it only knows the command queue, the commands and `AppState`, never `local-share-web`.
 - No global mutable state. Shared state lives in `AppState`.
 - Program code lives only inside `crates/`.
 
@@ -68,17 +68,17 @@ local-share/
 ### Command pattern
 
 ```rust
-pub trait Command: 'static {}
+pub trait Command: Send + 'static {}
 
-pub trait CommandHandler<C: Command> {
+pub trait CommandHandler<C: Command>: Send + Sync {
     fn handle(&self, command: C) -> Result<(), ShareError>;
 }
 ```
 
-The `CommandBus` dispatches by command type. It stores one type-erased handler per command type and looks it up with `TypeId`. The UI sends a command by value; the bus routes it to the registered handler.
+The `CommandBus` dispatches by command type. It stores one type-erased handler per command type and looks it up with `TypeId`. The UI sends a command by value; the queue passes it to the bus and the bus routes it to the registered handler.
 
 ```rust
-type HandlerFn = Box<dyn Fn(Box<dyn Any>) -> Result<(), ShareError>>;
+type HandlerFn = Box<dyn Fn(Box<dyn Any + Send>) -> Result<(), ShareError> + Send + Sync>;
 
 pub struct CommandBus {
     handlers: HashMap<TypeId, HandlerFn>,
@@ -104,7 +104,8 @@ impl CommandBus {
 - Each command type has exactly one handler.
 - `register` stores a closure that downcasts the boxed command to `C`, then calls `handle`. A duplicate registration returns `CommandAlreadyRegistered`; the composition root treats that as a startup error.
 - `send` returns `UnhandledCommand` when the command type was never registered. Both `CommandAlreadyRegistered` and `UnhandledCommand` are internal errors: log them, do not show them to the user.
-- The bus is owned by the GUI thread, is not `Send` or `Sync`, and holds `Box<dyn Fn>` handlers.
+- The bus is `Send + Sync` and lives on the command worker thread. It holds `Box<dyn Fn + Send + Sync>` handlers.
+- The GUI enqueues commands in a queue. The worker runs them one at a time, so handlers never run on the UI thread.
 - Only the composition root wires the web crate and calls `register`.
 
 ### Commands
@@ -158,14 +159,14 @@ Ports follow the application needs. Do not copy a framework API into a port.
 ### Entry identity
 
 - `SharedEntry` has no generated id. The absolute path is the identity.
-- `SharedEntryRepository` stores one entry per path. Paths are normalized before they reach the repository. Duplicate detection follows the OS path rules.
+- `SharedEntryRepository` normalizes paths and stores one entry per path. Duplicate detection follows the OS path rules. On Windows, path comparison is case-insensitive.
 - Adding a path that is already in the list is a no-op. The existing entry stays and the list has no duplicate.
 - A folder entry covers its whole subtree. Subfolders are not added as separate entries.
 - The entry list is in memory only. It is not saved across restarts; a new launch starts with an empty list.
 
 ### AppState
 
-Shared state (`Arc<RwLock<...>>`) with the entry list, server status, address and last error. Handlers write to it. The UI reads from it.
+Shared state (`Arc<RwLock<...>>`) with the entry list, server status, port and last error. The server address is stored inside `ServerStatus::Running { address }`. Handlers write to it. The UI reads from it.
 
 ## Localization (i18n)
 
@@ -230,7 +231,8 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 ## GUI crate
 
 - `eframe::App` implementation.
-- Each frame: read `AppState`, draw widgets, send Commands for user actions.
+- Each frame: read `AppState`, draw widgets, enqueue Commands for user actions.
+- A command worker thread owns the `CommandBus` and runs the handlers. The UI only enqueues commands and reads state.
 - Native file dialog with `rfd`.
 - Embeds `locales/*.json` and builds the `Translator`.
 
@@ -260,6 +262,7 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 - The log file is appended to. A new file is started when the previous one exceeds 5 MB; keep the last 3 files.
 - In debug builds, logs also go to stderr.
 - Log at `warn` or `error` for recoverable failures, and `info` for lifecycle events (server start, stop, settings load). Never log file contents.
+- Default log level: `debug`. `trace` events, including those from dependencies, are not written.
 - Never write generated files into the installation directory.
 - Do not log full shared entry paths unless needed for diagnosis.
 - Missing, invalid or outdated settings use safe defaults and log a warning.
@@ -267,16 +270,17 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 ## Data flow
 
 ```
-User action ─► GUI ─► CommandBus ─► Handler ─► Port ─► Web crate
-                                       │
-                                       ▼
-                                   AppState ─► GUI (next frame)
+User action ─► GUI ─► Command queue ─► CommandBus ─► Handler ─► Port ─► Web crate
+                                                         │
+                                                         ▼
+                                                     AppState ─► GUI (next frame)
 ```
 
 ## Concurrency and responsiveness
 
 - Do not perform disk, network or other blocking work on the UI thread. The native file dialog is the only modal exception.
-- Command handlers do short orchestration. Move long work to a worker or the server thread.
+- Command handlers run on the dedicated command worker thread. The UI only enqueues commands and reads `AppState`.
+- Command handlers do short orchestration. Move long work to another worker or the server thread.
 - Start and stop the server on its own thread. A stop must join the thread before a new start.
 - Stream downloads. Do not load a whole file into memory.
 - Prefer completion signals over polling loops.

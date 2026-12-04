@@ -26,6 +26,7 @@
 | Add files | Native file dialog. Multiple selection. |
 | Add folder | Native folder dialog. One folder per selection. |
 | Folder entry | Shows name and remove button. No size. |
+| Command running | Command buttons and the port field are disabled until the command finishes. |
 | Drag and drop | Dropped files and folders are added to the list. |
 | Copy | Copies the address to the clipboard. |
 
