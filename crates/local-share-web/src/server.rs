@@ -1,11 +1,15 @@
+use std::io::SeekFrom;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
-use axum::http::HeaderValue;
+use axum::http::header::{
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
+    CONTENT_SECURITY_POLICY, CONTENT_TYPE, RANGE, X_CONTENT_TYPE_OPTIONS,
+};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -13,6 +17,7 @@ use local_share_core::domain::ServerConfig;
 use local_share_core::error::ShareError;
 use local_share_core::i18n::Translator;
 use local_share_core::ports::{ServerPort, SharedEntryRepository};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::oneshot;
 use tokio_util::io::ReaderStream;
 
@@ -138,6 +143,7 @@ fn build_router(context: Arc<WebContext>) -> Router {
         .route("/api/entries", get(entries_json))
         .route("/api/browse/{*path}", get(browse_json))
         .route("/files/{*path}", get(download))
+        .route("/preview/{*path}", get(preview))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(1024))
         .with_state(context)
 }
@@ -207,10 +213,132 @@ async fn download(State(context): State<Arc<WebContext>>, Path(path): Path<Strin
     if let Ok(length) = HeaderValue::from_str(&download.size.to_string()) {
         response.headers_mut().insert(CONTENT_LENGTH, length);
     }
-    if let Ok(disposition) = HeaderValue::from_str(&content_disposition(&download.name)) {
+    if let Ok(disposition) =
+        HeaderValue::from_str(&content_disposition("attachment", &download.name))
+    {
         response
             .headers_mut()
             .insert(CONTENT_DISPOSITION, disposition);
+    }
+    response
+}
+
+async fn preview(
+    State(context): State<Arc<WebContext>>,
+    Path(path): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let task_context = Arc::clone(&context);
+    let result = tokio::task::spawn_blocking(move || routes::preview(&task_context, &path)).await;
+    let preview = match result {
+        Ok(Ok(preview)) => preview,
+        Ok(Err(error)) => return download_error_response(&context, &error),
+        Err(error) => return internal_error(&context, error.to_string()),
+    };
+
+    let requested = headers
+        .get(RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| parse_range(value, preview.size));
+
+    let (status, start, end) = match requested {
+        Some(ByteRange::Unsatisfiable) => return unsatisfiable_range(preview.size),
+        Some(ByteRange::Partial { start, end }) => (StatusCode::PARTIAL_CONTENT, start, end),
+        None => (StatusCode::OK, 0, preview.size.saturating_sub(1)),
+    };
+    let length = if preview.size == 0 {
+        0
+    } else {
+        end - start + 1
+    };
+
+    let mut file = tokio::fs::File::from_std(preview.file);
+    if start > 0 {
+        if let Err(error) = file.seek(SeekFrom::Start(start)).await {
+            return internal_error(&context, error.to_string());
+        }
+    }
+
+    let body = Body::from_stream(ReaderStream::new(file.take(length)));
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(preview.content_type));
+    response
+        .headers_mut()
+        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    response
+        .headers_mut()
+        .insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox allow-same-origin"));
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+        .headers_mut()
+        .insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if status == StatusCode::PARTIAL_CONTENT {
+        if let Ok(value) = HeaderValue::from_str(&format!("bytes {start}-{end}/{}", preview.size)) {
+            response.headers_mut().insert(CONTENT_RANGE, value);
+        }
+    }
+    if let Ok(value) = HeaderValue::from_str(&length.to_string()) {
+        response.headers_mut().insert(CONTENT_LENGTH, value);
+    }
+    if let Ok(disposition) = HeaderValue::from_str(&content_disposition("inline", &preview.name)) {
+        response
+            .headers_mut()
+            .insert(CONTENT_DISPOSITION, disposition);
+    }
+    response
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ByteRange {
+    Partial { start: u64, end: u64 },
+    Unsatisfiable,
+}
+
+fn parse_range(value: &str, size: u64) -> Option<ByteRange> {
+    let value = value.strip_prefix("bytes=")?;
+    if value.contains(',') {
+        return None;
+    }
+    let (start, end) = value.split_once('-')?;
+    let start = start.trim();
+    let end = end.trim();
+
+    if start.is_empty() {
+        let suffix = end.parse::<u64>().ok()?;
+        if suffix == 0 || size == 0 {
+            return Some(ByteRange::Unsatisfiable);
+        }
+        return Some(ByteRange::Partial {
+            start: size.saturating_sub(suffix),
+            end: size - 1,
+        });
+    }
+
+    let start = start.parse::<u64>().ok()?;
+    let end = if end.is_empty() {
+        size.saturating_sub(1)
+    } else {
+        end.parse::<u64>().ok()?.min(size.saturating_sub(1))
+    };
+    if size == 0 || start >= size || start > end {
+        return Some(ByteRange::Unsatisfiable);
+    }
+    Some(ByteRange::Partial { start, end })
+}
+
+fn unsatisfiable_range(size: u64) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+    response
+        .headers_mut()
+        .insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
+        response.headers_mut().insert(CONTENT_RANGE, value);
     }
     response
 }
@@ -247,7 +375,7 @@ fn log_error(error: &ShareError) {
     }
 }
 
-fn content_disposition(name: &str) -> String {
+fn content_disposition(disposition: &str, name: &str) -> String {
     let fallback = name
         .chars()
         .map(|character| {
@@ -259,7 +387,7 @@ fn content_disposition(name: &str) -> String {
         })
         .collect::<String>();
     let encoded = encode_path(std::path::Path::new(name));
-    format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
+    format!("{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
 }
 
 #[cfg(test)]
@@ -268,8 +396,34 @@ mod tests {
 
     #[test]
     fn sanitizes_content_disposition() {
-        let value = content_disposition("a\"b\n.txt");
+        let value = content_disposition("attachment", "a\"b\n.txt");
         assert!(!value.contains('\n'));
         assert!(value.contains("filename=\"a_b_.txt\""));
+    }
+
+    #[test]
+    fn parses_byte_ranges() {
+        assert_eq!(
+            parse_range("bytes=0-9", 100),
+            Some(ByteRange::Partial { start: 0, end: 9 })
+        );
+        assert_eq!(
+            parse_range("bytes=90-", 100),
+            Some(ByteRange::Partial { start: 90, end: 99 })
+        );
+        assert_eq!(
+            parse_range("bytes=-10", 100),
+            Some(ByteRange::Partial { start: 90, end: 99 })
+        );
+        assert_eq!(
+            parse_range("bytes=90-500", 100),
+            Some(ByteRange::Partial { start: 90, end: 99 })
+        );
+        assert_eq!(
+            parse_range("bytes=200-", 100),
+            Some(ByteRange::Unsatisfiable)
+        );
+        assert_eq!(parse_range("bytes=0-1,4-5", 100), None);
+        assert_eq!(parse_range("items=0-1", 100), None);
     }
 }

@@ -227,10 +227,13 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 | GET | `/api/entries` | JSON shared entry list |
 | GET | `/api/browse/{*path}` | JSON folder contents, breadcrumb and parent |
 | GET | `/files/{*path}` | File download (streamed) |
+| GET | `/preview/{*path}` | Inline preview of a text, image or video file |
 
 `{*path}` captures the full URL-encoded absolute path.
 
-API errors return JSON with the HTTP status and the translated message: a missing path returns `404`, an access denied path returns `403`, other failures return `500`. A failed download returns the translated message as plain text.
+API errors return JSON with the HTTP status and the translated message: a missing path returns `404`, an access denied path returns `403`, other failures return `500`. A failed download or preview returns the translated message as plain text.
+
+A preview response carries the type from the file extension, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. Files outside the text, image and video types are rejected. Single byte ranges (`Range: bytes=`) return `206`, so video can load and seek. An invalid range returns `416`.
 
 Security rules for file access: [SECURITY.md](SECURITY.md).
 

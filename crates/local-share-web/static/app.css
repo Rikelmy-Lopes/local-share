@@ -10,10 +10,15 @@ main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
 h1 { font-size: 1.5rem; margin: 0 0 20px; }
 a { color: #1d4ed8; text-decoration: none; }
 a:hover { text-decoration: underline; }
+.controls { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 0.95rem; }
+.controls[hidden] { display: none; }
+.controls select { font: inherit; padding: 4px 8px; border: 1px solid #d1d5db; border-radius: 6px; background: #ffffff; color: inherit; }
 .breadcrumb { margin-bottom: 16px; font-size: 0.95rem; }
 .breadcrumb span { margin: 0 6px; color: #6b7280; }
 .entries { list-style: none; margin: 0; padding: 0; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
 .entry { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #ffffff; }
+.entry .icon { flex: 0 0 auto; width: 20px; height: 20px; color: #6b7280; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .entry + .entry { border-top: 1px solid #e5e7eb; }
 .entry .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .entry .meta { color: #6b7280; font-size: 0.9rem; white-space: nowrap; }
@@ -23,7 +28,8 @@ a:hover { text-decoration: underline; }
 @media (prefers-color-scheme: dark) {
     body { background: #111827; color: #f9fafb; }
     a { color: #93c5fd; }
-    .entries, .empty { border-color: #374151; }
+    .entries, .empty, .controls select { border-color: #374151; }
+    .controls select { background: #1f2937; }
     .entry { background: #1f2937; }
     .entry + .entry { border-color: #374151; }
     .entry .meta, .empty, .breadcrumb span { color: #9ca3af; }

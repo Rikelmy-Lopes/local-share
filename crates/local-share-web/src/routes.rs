@@ -92,6 +92,66 @@ pub(crate) fn download(context: &WebContext, raw_path: &str) -> Result<Download,
     })
 }
 
+/// Validate and open a file for inline preview.
+///
+/// Only text, image and video types are previewable.
+pub(crate) fn preview(context: &WebContext, raw_path: &str) -> Result<Preview, ShareError> {
+    let (validated, metadata) = resolve_download(context, raw_path)?;
+    let name = validated
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "preview".to_owned());
+    let content_type = preview_content_type(&name).ok_or_else(|| ShareError::InvalidPath {
+        detail: format!("preview is not allowed: {}", validated.path.display()),
+    })?;
+    let file = context.filesystem.open(&validated.canonical_path)?;
+
+    Ok(Preview {
+        file,
+        name,
+        size: metadata.size,
+        content_type,
+    })
+}
+
+/// Content type used for a preview, or `None` when the type is not previewable.
+pub(crate) fn preview_content_type(name: &str) -> Option<&'static str> {
+    let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "avif" => Some("image/avif"),
+        "heic" => Some("image/heic"),
+        "tif" | "tiff" => Some("image/tiff"),
+        "ico" => Some("image/x-icon"),
+        "svg" => Some("image/svg+xml"),
+        "mp4" | "m4v" => Some("video/mp4"),
+        "webm" => Some("video/webm"),
+        "ogv" => Some("video/ogg"),
+        "mov" => Some("video/quicktime"),
+        "avi" => Some("video/x-msvideo"),
+        "mkv" => Some("video/x-matroska"),
+        "flv" => Some("video/x-flv"),
+        "wmv" => Some("video/x-ms-wmv"),
+        "3gp" => Some("video/3gpp"),
+        "mpeg" | "mpg" => Some("video/mpeg"),
+        _ => text_preview_type(&extension),
+    }
+}
+
+fn text_preview_type(extension: &str) -> Option<&'static str> {
+    match extension {
+        "txt" | "md" | "csv" | "log" | "json" | "xml" | "yaml" | "yml" | "toml" | "ini" | "cfg"
+        | "conf" | "html" | "htm" | "css" | "js" | "ts" | "rs" | "py" | "c" | "h" | "cpp"
+        | "java" | "sh" | "bat" => Some("text/plain; charset=utf-8"),
+        _ => None,
+    }
+}
+
 /// Build a JSON error response.
 pub(crate) fn error_json(context: &WebContext, error: &ShareError) -> Page {
     let status = status_for(error);
@@ -120,6 +180,14 @@ pub(crate) struct Download {
     pub file: File,
     pub name: String,
     pub size: u64,
+}
+
+/// A validated file ready to show inline.
+pub(crate) struct Preview {
+    pub file: File,
+    pub name: String,
+    pub size: u64,
+    pub content_type: &'static str,
 }
 
 fn resolve_download(
@@ -514,6 +582,26 @@ mod tests {
             items[0]["path"].as_str().expect("path"),
             canonical_child.to_string_lossy()
         );
+    }
+
+    #[test]
+    fn maps_previewable_content_types() {
+        assert_eq!(preview_content_type("photo.PNG"), Some("image/png"));
+        assert_eq!(preview_content_type("clip.mp4"), Some("video/mp4"));
+        assert_eq!(
+            preview_content_type("notes.txt"),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(preview_content_type("archive.zip"), None);
+        assert_eq!(preview_content_type("README"), None);
+    }
+
+    #[test]
+    fn rejects_preview_of_a_folder() {
+        let context = context();
+        let folder = root_path().join("folder");
+        let result = preview(&context, &folder.display().to_string());
+        assert!(matches!(result, Err(ShareError::EntryNotFound { .. })));
     }
 
     #[test]

@@ -53,7 +53,9 @@ Served at `/`. Static HTML, CSS and JavaScript embedded in the binary. The brows
 
 - Responsive (phone and desktop).
 - Root page lists shared entries.
-- File row: name, size, download link.
+- Each row shows a type icon: folder, archive, video, image, audio, document or generic file.
+- Sort control: name (A-Z), size (largest first) or type. Folders stay first. The browser remembers the choice.
+- File row: name, size, download link. Text, image and video files also have a Preview link that opens in a new tab.
 - Folder row: name, link to browse its contents.
 - Folder page: breadcrumb, parent link, subfolders and files.
 - Empty root shows "No files or folders available".
