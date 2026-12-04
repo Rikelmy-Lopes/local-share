@@ -4,9 +4,9 @@
 //! port and requires no disk access before a request path is validated.
 
 mod context;
+mod encoding;
 mod filesystem;
 mod network;
-mod pages;
 mod routes;
 mod server;
 

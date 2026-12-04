@@ -9,6 +9,9 @@ pub enum ShareError {
     #[error("entry not found: {path}")]
     EntryNotFound { path: String },
 
+    #[error("access denied: {path}")]
+    AccessDenied { path: String },
+
     #[error("port {port} is already in use")]
     PortInUse { port: u16 },
 
@@ -48,6 +51,7 @@ impl ShareError {
     pub fn text_key(&self) -> TextKey {
         match self {
             Self::EntryNotFound { .. } => TextKey::ErrorEntryNotFound,
+            Self::AccessDenied { .. } => TextKey::ErrorAccessDenied,
             Self::PortInUse { .. } => TextKey::ErrorPortInUse,
             Self::InvalidPort { .. } => TextKey::ErrorInvalidPort,
             Self::ServerRunning => TextKey::ErrorServerRunningChangePort,

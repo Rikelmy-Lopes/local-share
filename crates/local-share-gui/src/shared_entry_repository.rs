@@ -49,6 +49,10 @@ impl SharedEntryRepository for InMemorySharedEntryRepository {
                 ShareError::EntryNotFound {
                     path: path.display().to_string(),
                 }
+            } else if error.kind() == std::io::ErrorKind::PermissionDenied {
+                ShareError::AccessDenied {
+                    path: path.display().to_string(),
+                }
             } else {
                 ShareError::Io {
                     detail: format!("{}: {error}", path.display()),

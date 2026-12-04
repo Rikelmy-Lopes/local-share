@@ -4,7 +4,7 @@ use std::thread::JoinHandle;
 
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::HeaderValue;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -17,8 +17,12 @@ use tokio::sync::oneshot;
 use tokio_util::io::ReaderStream;
 
 use crate::context::WebContext;
-use crate::pages;
+use crate::encoding::encode_path;
 use crate::routes::{self, Page};
+
+const INDEX_HTML: &str = include_str!("../static/index.html");
+const APP_CSS: &str = include_str!("../static/app.css");
+const APP_JS: &str = include_str!("../static/app.js");
 
 /// HTTP server for Local Share.
 pub struct WebServer {
@@ -126,8 +130,11 @@ impl ServerPort for WebServer {
 
 fn build_router(context: Arc<WebContext>) -> Router {
     Router::new()
-        .route("/", get(root))
-        .route("/browse/{*path}", get(browse))
+        .route("/", get(index))
+        .route("/browse/{*path}", get(index))
+        .route("/assets/app.css", get(stylesheet))
+        .route("/assets/app.js", get(script))
+        .route("/api/texts", get(texts_json))
         .route("/api/entries", get(entries_json))
         .route("/api/browse/{*path}", get(browse_json))
         .route("/files/{*path}", get(download))
@@ -135,12 +142,31 @@ fn build_router(context: Arc<WebContext>) -> Router {
         .with_state(context)
 }
 
-async fn root(State(context): State<Arc<WebContext>>) -> Response {
-    let task_context = Arc::clone(&context);
-    match tokio::task::spawn_blocking(move || routes::root(&task_context)).await {
-        Ok(page) => page_response(page),
-        Err(error) => internal_error(&context, error.to_string()),
-    }
+async fn index() -> Response {
+    static_response("text/html; charset=utf-8", INDEX_HTML)
+}
+
+async fn stylesheet() -> Response {
+    static_response("text/css; charset=utf-8", APP_CSS)
+}
+
+async fn script() -> Response {
+    static_response("text/javascript; charset=utf-8", APP_JS)
+}
+
+fn static_response(content_type: &'static str, body: &'static str) -> Response {
+    let mut response = Response::new(Body::from(body));
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
+}
+
+async fn texts_json(State(context): State<Arc<WebContext>>) -> Response {
+    page_response(routes::texts_json(&context))
 }
 
 async fn entries_json(State(context): State<Arc<WebContext>>) -> Response {
@@ -151,23 +177,13 @@ async fn entries_json(State(context): State<Arc<WebContext>>) -> Response {
     }
 }
 
-async fn browse(State(context): State<Arc<WebContext>>, Path(path): Path<String>) -> Response {
-    let task_context = Arc::clone(&context);
-    let result = tokio::task::spawn_blocking(move || routes::browse(&task_context, &path)).await;
-    match result {
-        Ok(Ok(page)) => page_response(page),
-        Ok(Err(error)) => error_response(&context, &error),
-        Err(error) => internal_error(&context, error.to_string()),
-    }
-}
-
 async fn browse_json(State(context): State<Arc<WebContext>>, Path(path): Path<String>) -> Response {
     let task_context = Arc::clone(&context);
     let result =
         tokio::task::spawn_blocking(move || routes::browse_json(&task_context, &path)).await;
     match result {
         Ok(Ok(page)) => page_response(page),
-        Ok(Err(error)) => error_response(&context, &error),
+        Ok(Err(error)) => api_error_response(&context, &error),
         Err(error) => internal_error(&context, error.to_string()),
     }
 }
@@ -177,7 +193,7 @@ async fn download(State(context): State<Arc<WebContext>>, Path(path): Path<Strin
     let result = tokio::task::spawn_blocking(move || routes::download(&task_context, &path)).await;
     let download = match result {
         Ok(Ok(download)) => download,
-        Ok(Err(error)) => return error_response(&context, &error),
+        Ok(Err(error)) => return download_error_response(&context, &error),
         Err(error) => return internal_error(&context, error.to_string()),
     };
 
@@ -203,17 +219,32 @@ fn page_response(page: Page) -> Response {
     (page.status, [(CONTENT_TYPE, page.content_type)], page.body).into_response()
 }
 
-fn error_response(context: &WebContext, error: &ShareError) -> Response {
+fn api_error_response(context: &WebContext, error: &ShareError) -> Response {
+    log_error(error);
+    page_response(routes::error_json(context, error))
+}
+
+fn download_error_response(context: &WebContext, error: &ShareError) -> Response {
+    log_error(error);
+    let mut response = Response::new(Body::from(context.translator.translate(error.text_key())));
+    *response.status_mut() = routes::status_for(error);
+    response.headers_mut().insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    response
+}
+
+fn internal_error(context: &WebContext, detail: String) -> Response {
+    api_error_response(context, &ShareError::Internal { detail })
+}
+
+fn log_error(error: &ShareError) {
     if error.is_internal() {
         tracing::error!(error = %error, "request failed");
     } else {
         tracing::warn!(error = %error, "request rejected");
     }
-    page_response(routes::error_page(context, error))
-}
-
-fn internal_error(context: &WebContext, detail: String) -> Response {
-    error_response(context, &ShareError::Internal { detail })
 }
 
 fn content_disposition(name: &str) -> String {
@@ -227,7 +258,7 @@ fn content_disposition(name: &str) -> String {
             }
         })
         .collect::<String>();
-    let encoded = pages::encode_path(std::path::Path::new(name));
+    let encoded = encode_path(std::path::Path::new(name));
     format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
 }
 

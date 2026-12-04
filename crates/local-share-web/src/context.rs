@@ -49,7 +49,11 @@ pub struct ValidatedPath {
     pub canonical_path: PathBuf,
 }
 
-/// Check a request path against the shared entries before any disk access.
+/// Check a request path against the shared entries before opening it.
+///
+/// The lexical check runs first and does not touch the disk. When it finds no
+/// entry, the canonical paths are compared so an entry and a request that name
+/// the same location through different path forms still match.
 pub fn validate(
     entries: &[SharedEntry],
     filesystem: &dyn FileSystem,
@@ -57,37 +61,63 @@ pub fn validate(
 ) -> Result<ValidatedPath, local_share_core::ShareError> {
     let requested = local_share_core::domain::normalize_path(&PathBuf::from(raw_path))?;
 
-    let entry = entries
+    let lexical_entry = entries
         .iter()
-        .filter(|entry| {
-            let entry_path = entry.path();
-            let inside_folder =
-                entry.kind() == SharedEntryKind::Folder && path_starts_with(entry_path, &requested);
-            path_equals(entry_path, &requested) || inside_folder
-        })
-        .max_by_key(|entry| entry.path().components().count())
-        .ok_or_else(|| local_share_core::ShareError::EntryNotFound {
-            path: raw_path.to_owned(),
-        })?;
+        .filter(|entry| contains(entry.kind(), entry.path(), &requested))
+        .max_by_key(|entry| entry.path().components().count());
 
-    let canonical_entry = filesystem.canonicalize(entry.path())?;
-    let canonical_requested = filesystem.canonicalize(&requested)?;
-
-    let allowed = match entry.kind() {
-        SharedEntryKind::File => path_equals(&canonical_entry, &canonical_requested),
-        SharedEntryKind::Folder => path_starts_with(&canonical_entry, &canonical_requested),
+    let (entry, canonical_entry, canonical_requested) = match lexical_entry {
+        Some(entry) => (
+            entry.clone(),
+            filesystem.canonicalize(entry.path())?,
+            filesystem.canonicalize(&requested)?,
+        ),
+        None => {
+            let canonical_requested = filesystem.canonicalize(&requested)?;
+            let (entry, canonical_entry) = entries
+                .iter()
+                .filter_map(|entry| {
+                    let canonical_entry = filesystem.canonicalize(entry.path()).ok()?;
+                    contains(entry.kind(), &canonical_entry, &canonical_requested)
+                        .then(|| (entry.clone(), canonical_entry))
+                })
+                .max_by_key(|(entry, _)| entry.path().components().count())
+                .ok_or_else(|| {
+                    tracing::debug!(
+                        requested = %requested.display(),
+                        entries = ?entries
+                            .iter()
+                            .map(|entry| entry.path().display().to_string())
+                            .collect::<Vec<_>>(),
+                        "no shared entry contains the requested path"
+                    );
+                    local_share_core::ShareError::EntryNotFound {
+                        path: raw_path.to_owned(),
+                    }
+                })?;
+            (entry, canonical_entry, canonical_requested)
+        }
     };
-    if !allowed {
+
+    if !contains(entry.kind(), &canonical_entry, &canonical_requested) {
         return Err(local_share_core::ShareError::InvalidPath {
             detail: format!("path escapes shared entry: {}", requested.display()),
         });
     }
 
     Ok(ValidatedPath {
-        entry: entry.clone(),
+        entry,
         path: requested,
         canonical_path: canonical_requested,
     })
+}
+
+/// Check that `child` is the entry itself or inside it.
+fn contains(kind: SharedEntryKind, entry: &std::path::Path, child: &std::path::Path) -> bool {
+    match kind {
+        SharedEntryKind::File => path_equals(entry, child),
+        SharedEntryKind::Folder => path_starts_with(entry, child),
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +236,24 @@ mod tests {
         let entries = vec![SharedEntry::file(child("file.txt"), 10).expect("valid file")];
 
         let result = validate(&entries, &filesystem, &variant.display().to_string());
+        assert!(result.is_ok());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn accepts_a_canonical_alias_of_a_shared_folder() {
+        let mut filesystem = fake_filesystem();
+        let real_root = PathBuf::from(r"D:\real");
+        let real_child = real_root.join("folder");
+        filesystem.canonical.insert(root(), real_root.clone());
+        filesystem
+            .canonical
+            .insert(real_root.clone(), real_root.clone());
+        filesystem
+            .canonical
+            .insert(real_child.clone(), real_child.clone());
+
+        let result = validate(&entries(), &filesystem, &real_child.display().to_string());
         assert!(result.is_ok());
     }
 

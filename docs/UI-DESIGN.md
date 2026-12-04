@@ -49,7 +49,7 @@ This document owns UI behavior. Architecture boundaries live in [ARCHITECTURE.md
 
 ## Web page
 
-Served at `/`. Plain HTML and CSS embedded in the binary. No JavaScript required.
+Served at `/`. Static HTML, CSS and JavaScript embedded in the binary. The browser renders pages from the JSON endpoints. Text still comes from translation keys.
 
 - Responsive (phone and desktop).
 - Root page lists shared entries.
@@ -73,4 +73,5 @@ Served at `/`. Plain HTML and CSS embedded in the binary. No JavaScript required
 | Invalid port | `error.invalid_port` | "Enter a port between 1024 and 65535." |
 | Change port while running | `error.server_running_change_port` | "Stop the server before changing the port." |
 | No network | `error.no_network` | "No local network found." |
-| Entry missing | `error.entry_not_found` | "File or folder not found. It may have been moved or deleted." |
+| Entry missing or not shared | `error.entry_not_found` | "This file or folder is not shared, or it no longer exists." |
+| Access denied | `error.access_denied` | "You do not have permission to access this file or folder." |

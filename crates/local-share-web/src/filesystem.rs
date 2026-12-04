@@ -102,13 +102,38 @@ impl FileSystem for SystemFileSystem {
 }
 
 fn map_io(path: &Path, error: std::io::Error) -> ShareError {
-    if error.kind() == std::io::ErrorKind::NotFound {
-        ShareError::EntryNotFound {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => ShareError::EntryNotFound {
             path: path.display().to_string(),
-        }
-    } else {
-        ShareError::Io {
+        },
+        std::io::ErrorKind::PermissionDenied => ShareError::AccessDenied {
+            path: path.display().to_string(),
+        },
+        _ => ShareError::Io {
             detail: format!("{}: {error}", path.display()),
-        }
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_permission_denied_to_access_denied() {
+        let error = map_io(
+            Path::new("shared"),
+            std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+        );
+        assert!(matches!(error, ShareError::AccessDenied { .. }));
+    }
+
+    #[test]
+    fn maps_missing_path_to_entry_not_found() {
+        let error = map_io(
+            Path::new("shared"),
+            std::io::Error::from(std::io::ErrorKind::NotFound),
+        );
+        assert!(matches!(error, ShareError::EntryNotFound { .. }));
     }
 }

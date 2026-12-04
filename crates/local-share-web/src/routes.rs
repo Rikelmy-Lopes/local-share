@@ -1,16 +1,18 @@
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use axum::http::StatusCode;
-use local_share_core::domain::{path_starts_with, SharedEntry, SharedEntryKind};
+use local_share_core::domain::{
+    path_equals, path_starts_with, strip_path_prefix, SharedEntry, SharedEntryKind,
+};
 use local_share_core::error::ShareError;
-use serde_json::{json, Value};
+use local_share_core::i18n::TextKey;
+use serde_json::{json, Map, Value};
 
 use crate::context::{validate, ValidatedPath, WebContext};
 use crate::filesystem::{DirectoryItem, FileMetadata};
-use crate::pages;
 
-/// A complete HTTP page ready to send.
+/// A complete HTTP response body ready to send.
 pub(crate) struct Page {
     pub status: StatusCode,
     pub content_type: &'static str,
@@ -18,14 +20,6 @@ pub(crate) struct Page {
 }
 
 impl Page {
-    fn html(status: StatusCode, body: String) -> Self {
-        Self {
-            status,
-            content_type: "text/html; charset=utf-8",
-            body,
-        }
-    }
-
     fn json(body: String) -> Self {
         Self {
             status: StatusCode::OK,
@@ -33,19 +27,6 @@ impl Page {
             body,
         }
     }
-}
-
-/// A validated file ready to stream.
-pub(crate) struct Download {
-    pub file: File,
-    pub name: String,
-    pub size: u64,
-}
-
-/// Build the root page.
-pub(crate) fn root(context: &WebContext) -> Page {
-    let entries = context.entries.list();
-    Page::html(StatusCode::OK, pages::root(&context.translator, &entries))
 }
 
 /// Build the JSON shared entry list.
@@ -59,13 +40,22 @@ pub(crate) fn entries_json(context: &WebContext) -> Page {
     Page::json(Value::Array(entries).to_string())
 }
 
-/// Build a folder page.
-pub(crate) fn browse(context: &WebContext, raw_path: &str) -> Result<Page, ShareError> {
-    let (validated, items) = load_folder(context, raw_path)?;
-    Ok(Page::html(
-        StatusCode::OK,
-        pages::browse(&context.translator, &validated, &items),
-    ))
+/// Build the JSON text catalogue used by the page scripts.
+pub(crate) fn texts_json(context: &WebContext) -> Page {
+    let mut texts = Map::with_capacity(TextKey::ALL.len());
+    for key in TextKey::ALL {
+        texts.insert(
+            key.as_str().to_owned(),
+            Value::String(context.translator.translate(*key)),
+        );
+    }
+    Page::json(
+        json!({
+            "locale": context.translator.locale().code(),
+            "texts": texts,
+        })
+        .to_string(),
+    )
 }
 
 /// Build the JSON folder listing.
@@ -74,6 +64,12 @@ pub(crate) fn browse_json(context: &WebContext, raw_path: &str) -> Result<Page, 
     let items = items.iter().map(item_json).collect::<Vec<_>>();
     let value = json!({
         "path": validated.path.to_string_lossy(),
+        "entry": {
+            "name": validated.entry.name(),
+            "path": validated.entry.path().to_string_lossy(),
+        },
+        "parent": parent_path(&validated).map(|path| path.to_string_lossy().into_owned()),
+        "breadcrumb": breadcrumb(&validated),
         "items": items,
     });
     Ok(Page::json(value.to_string()))
@@ -96,17 +92,34 @@ pub(crate) fn download(context: &WebContext, raw_path: &str) -> Result<Download,
     })
 }
 
-/// Render an error page.
-pub(crate) fn error_page(context: &WebContext, error: &ShareError) -> Page {
-    Page::html(status_for(error), pages::error(&context.translator, error))
+/// Build a JSON error response.
+pub(crate) fn error_json(context: &WebContext, error: &ShareError) -> Page {
+    let status = status_for(error);
+    Page {
+        status,
+        content_type: "application/json; charset=utf-8",
+        body: json!({
+            "message": context.translator.translate(error.text_key()),
+            "status": status.as_u16(),
+        })
+        .to_string(),
+    }
 }
 
 /// HTTP status for a domain error.
 pub(crate) fn status_for(error: &ShareError) -> StatusCode {
     match error {
         ShareError::EntryNotFound { .. } | ShareError::InvalidPath { .. } => StatusCode::NOT_FOUND,
+        ShareError::AccessDenied { .. } => StatusCode::FORBIDDEN,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
+}
+
+/// A validated file ready to stream.
+pub(crate) struct Download {
+    pub file: File,
+    pub name: String,
+    pub size: u64,
 }
 
 fn resolve_download(
@@ -160,6 +173,39 @@ fn is_inside(context: &WebContext, root: &Path, path: &Path) -> bool {
             false
         }
     }
+}
+
+fn parent_path(validated: &ValidatedPath) -> Option<PathBuf> {
+    if path_equals(&validated.path, validated.entry.path()) {
+        return None;
+    }
+    Some(
+        validated
+            .path
+            .parent()
+            .unwrap_or_else(|| validated.entry.path())
+            .to_path_buf(),
+    )
+}
+
+fn breadcrumb(validated: &ValidatedPath) -> Vec<Value> {
+    let mut crumbs = vec![json!({
+        "name": validated.entry.name(),
+        "path": validated.entry.path().to_string_lossy(),
+    })];
+
+    if let Some(relative) = strip_path_prefix(validated.entry.path(), &validated.path) {
+        let mut current = validated.entry.path().to_path_buf();
+        for component in relative.components() {
+            current.push(component);
+            crumbs.push(json!({
+                "name": component.as_os_str().to_string_lossy(),
+                "path": current.to_string_lossy(),
+            }));
+        }
+    }
+
+    crumbs
 }
 
 fn entry_json(entry: &SharedEntry) -> Value {
@@ -229,9 +275,9 @@ mod tests {
     }
 
     struct FakeFileSystem {
-        canonical: HashMap<std::path::PathBuf, std::path::PathBuf>,
-        directories: HashMap<std::path::PathBuf, Vec<DirectoryItem>>,
-        files: HashMap<std::path::PathBuf, u64>,
+        canonical: HashMap<PathBuf, PathBuf>,
+        directories: HashMap<PathBuf, Vec<DirectoryItem>>,
+        files: HashMap<PathBuf, u64>,
     }
 
     impl FileSystem for FakeFileSystem {
@@ -255,7 +301,7 @@ mod tests {
             })
         }
 
-        fn canonicalize(&self, path: &Path) -> Result<std::path::PathBuf, ShareError> {
+        fn canonicalize(&self, path: &Path) -> Result<PathBuf, ShareError> {
             self.canonical
                 .get(path)
                 .cloned()
@@ -275,11 +321,11 @@ mod tests {
         }
     }
 
-    fn root_path() -> std::path::PathBuf {
+    fn root_path() -> PathBuf {
         if cfg!(windows) {
-            std::path::PathBuf::from(r"C:\share")
+            PathBuf::from(r"C:\share")
         } else {
-            std::path::PathBuf::from("/share")
+            PathBuf::from("/share")
         }
     }
 
@@ -356,35 +402,52 @@ mod tests {
         )
     }
 
-    #[test]
-    fn root_page_lists_entries() {
-        let context = context();
-        let page = root(&context);
-        assert_eq!(page.status, StatusCode::OK);
-        assert!(page.body.contains("file.txt"));
+    fn body(page: &Page) -> Value {
+        serde_json::from_str(&page.body).expect("valid JSON")
     }
 
     #[test]
     fn entries_json_has_entries() {
         let context = context();
         let page = entries_json(&context);
-        assert!(page.body.contains("\"kind\":\"folder\""));
+        let value = body(&page);
+        assert_eq!(value.as_array().expect("array").len(), 2);
+        assert_eq!(value[0]["kind"], "folder");
     }
 
     #[test]
-    fn browse_lists_sorted_items() {
+    fn texts_json_includes_web_keys() {
         let context = context();
-        let page = browse(&context, &root_path().display().to_string()).expect("browse works");
-        let folder_position = page.body.find("folder").expect("folder shown");
-        let file_position = page.body.find("file.txt").expect("file shown");
-        assert!(folder_position < file_position);
+        let page = texts_json(&context);
+        let value = body(&page);
+        assert_eq!(value["locale"], "en");
+        assert!(value["texts"]["web.download"].is_string());
+        assert!(value["texts"]["error.access_denied"].is_string());
     }
 
     #[test]
-    fn browse_json_lists_items() {
+    fn browse_json_lists_sorted_items() {
         let context = context();
         let page = browse_json(&context, &root_path().display().to_string()).expect("browse works");
-        assert!(page.body.contains("\"inner.txt\"") || page.body.contains("file.txt"));
+        let value = body(&page);
+        let items = value["items"].as_array().expect("items");
+        assert_eq!(items[0]["name"], "folder");
+        assert_eq!(items[1]["name"], "file.txt");
+    }
+
+    #[test]
+    fn browse_json_includes_breadcrumb_and_parent() {
+        let context = context();
+        let folder = root_path().join("folder");
+        let page = browse_json(&context, &folder.display().to_string()).expect("browse works");
+        let value = body(&page);
+
+        assert_eq!(value["entry"]["name"], "share");
+        assert_eq!(value["breadcrumb"].as_array().expect("crumbs").len(), 2);
+        assert_eq!(value["parent"], root_path().to_string_lossy().into_owned());
+
+        let root = browse_json(&context, &root_path().display().to_string()).expect("browse works");
+        assert!(body(&root)["parent"].is_null());
     }
 
     #[test]
@@ -392,9 +455,9 @@ mod tests {
         let root = root_path();
         let requested_child = root.join("folder");
         let canonical_root = if cfg!(windows) {
-            std::path::PathBuf::from(r"\\?\C:\share")
+            PathBuf::from(r"\\?\C:\share")
         } else {
-            std::path::PathBuf::from("/canonical/share")
+            PathBuf::from("/canonical/share")
         };
         let canonical_child = canonical_root.join("folder");
 
@@ -440,9 +503,17 @@ mod tests {
             }),
         );
 
-        let page = browse(&context, &root.display().to_string()).expect("browse works");
-        assert!(page.body.contains(&pages::encode_path(&requested_child)));
-        assert!(!page.body.contains(&pages::encode_path(&canonical_child)));
+        let page = browse_json(&context, &root.display().to_string()).expect("browse works");
+        let value = body(&page);
+        let items = value["items"].as_array().expect("items");
+        assert_eq!(
+            items[0]["path"].as_str().expect("path"),
+            requested_child.to_string_lossy()
+        );
+        assert_ne!(
+            items[0]["path"].as_str().expect("path"),
+            canonical_child.to_string_lossy()
+        );
     }
 
     #[test]
@@ -469,7 +540,30 @@ mod tests {
         } else {
             "/other/file.txt"
         };
-        let result = browse(&context, outside);
+        let result = browse_json(&context, outside);
         assert!(matches!(result, Err(ShareError::EntryNotFound { .. })));
+    }
+
+    #[test]
+    fn maps_access_denied_to_forbidden() {
+        let error = ShareError::AccessDenied {
+            path: "shared".to_owned(),
+        };
+        assert_eq!(status_for(&error), StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn error_json_returns_translated_message() {
+        let context = context();
+        let error = ShareError::AccessDenied {
+            path: "shared".to_owned(),
+        };
+        let page = error_json(&context, &error);
+        assert_eq!(page.status, StatusCode::FORBIDDEN);
+        let value = body(&page);
+        assert!(value["message"]
+            .as_str()
+            .expect("message")
+            .contains("do not have permission"));
     }
 }

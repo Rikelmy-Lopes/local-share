@@ -61,7 +61,7 @@ local-share/
 - `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(ShareError)`.
 - `ServerConfig`: port.
 - `Settings`: persisted user settings. Currently only the server port.
-- `ShareError`: typed errors (entry not found, port in use, invalid port, server running, no network, I/O, internal command errors).
+- `ShareError`: typed errors (entry not found, access denied, port in use, invalid port, server running, no network, I/O, internal command errors).
 - `Locale`: language code (`en`).
 - `TextKey`: all translation keys used by the program.
 
@@ -125,7 +125,7 @@ impl CommandBus {
 - Return `ShareError` at command and port boundaries. Map I/O, HTTP and framework errors into typed variants.
 - Log the diagnostic detail. Show the user a translated key with an actionable message.
 - Do not expose internal command errors to the user.
-- Treat a missing entry, a busy port, an invalid port, a running server and no network as separate errors.
+- Treat a missing entry, an access denied path, a busy port, an invalid port, a running server and no network as separate errors.
 - Validate external input at the boundary: user input, settings files and HTTP requests.
 - Never report partial data as success.
 
@@ -159,7 +159,7 @@ Ports follow the application needs. Do not copy a framework API into a port.
 ### Entry identity
 
 - `SharedEntry` has no generated id. The absolute path is the identity.
-- `SharedEntryRepository` normalizes paths and stores one entry per path. Duplicate detection follows the OS path rules. On Windows, path comparison is case-insensitive.
+- `SharedEntryRepository` normalizes paths and stores one entry per path. Duplicate detection follows the OS path rules. On Windows, path comparison is case-insensitive and verbatim prefixes (`\\?\C:`) compare equal to plain paths (`C:`).
 - Adding a path that is already in the list is a no-op. The existing entry stays and the list has no duplicate.
 - A folder entry covers its whole subtree. Subfolders are not added as separate entries.
 - The entry list is in memory only. It is not saved across restarts; a new launch starts with an empty list.
@@ -209,7 +209,8 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 ## Web crate
 
 - HTTP server with `axum` on a `tokio` runtime (own thread).
-- Website: HTML and CSS embedded in the binary.
+- Website: static HTML, CSS and JavaScript in `crates/local-share-web/static/`, embedded in the binary. The browser renders pages from the JSON endpoints.
+- Static assets are served with `no-cache`, so a rebuild is always used.
 - Local IP detection with `local-ip-address`.
 - Reads shared entries only through the `SharedEntryRepository` port.
 - Route handlers are plain functions that receive data and return data (status, headers, body). `axum` only connects them to HTTP. This lets unit tests call them without a server.
@@ -218,13 +219,18 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 
 | Method | Route | Response |
 |---|---|---|
-| GET | `/` | HTML page with the shared entry list |
-| GET | `/browse/{*path}` | HTML page with folder contents |
+| GET | `/` | App shell |
+| GET | `/browse/{*path}` | App shell, rendered for the folder in the URL |
+| GET | `/assets/app.css` | Stylesheet |
+| GET | `/assets/app.js` | Page script |
+| GET | `/api/texts` | JSON translated text catalogue |
 | GET | `/api/entries` | JSON shared entry list |
-| GET | `/api/browse/{*path}` | JSON folder contents |
+| GET | `/api/browse/{*path}` | JSON folder contents, breadcrumb and parent |
 | GET | `/files/{*path}` | File download (streamed) |
 
 `{*path}` captures the full URL-encoded absolute path.
+
+API errors return JSON with the HTTP status and the translated message: a missing path returns `404`, an access denied path returns `403`, other failures return `500`. A failed download returns the translated message as plain text.
 
 Security rules for file access: [SECURITY.md](SECURITY.md).
 
@@ -291,7 +297,7 @@ User action ─► GUI ─► Command queue ─► CommandBus ─► Handler ─
 | Crate | Test type | Rules |
 |---|---|---|
 | `local-share-core` | Unit | Pure logic. Handlers with fake ports. No I/O |
-| `local-share-web` | Unit | Routes and page building tested as plain functions with fake ports. No server, no network, no disk |
+| `local-share-web` | Unit | Route handlers and JSON builders tested as plain functions with fake ports. No server, no network, no disk |
 | `local-share-gui` | Unit | Only code that does not use `egui` or `eframe`. Drawing code has no tests, so it must hold no logic |
 
 - Integration tests are not allowed.

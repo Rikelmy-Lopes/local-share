@@ -91,7 +91,7 @@ pub fn normalize_path(path: &Path) -> Result<PathBuf, ShareError> {
         match component {
             Component::Prefix(prefix) => {
                 #[cfg(target_os = "windows")]
-                normalized.push(prefix.as_os_str().to_string_lossy().replace('/', "\\"));
+                normalized.push(normalize_windows_prefix(prefix.as_os_str()));
                 #[cfg(not(target_os = "windows"))]
                 normalized.push(prefix.as_os_str());
             }
@@ -114,6 +114,22 @@ pub fn normalize_path(path: &Path) -> Result<PathBuf, ShareError> {
         });
     }
     Ok(normalized)
+}
+
+/// Normalize a Windows path prefix to the form users type.
+///
+/// `\\?\C:` and `C:` name the same location. The verbatim form is removed so a
+/// shared entry and a request path compare equal.
+#[cfg(target_os = "windows")]
+fn normalize_windows_prefix(prefix: &std::ffi::OsStr) -> String {
+    let text = prefix.to_string_lossy().replace('/', "\\");
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix("UNC\\") {
+            Some(share) => format!(r"\\{share}"),
+            None => rest.to_owned(),
+        },
+        None => text,
+    }
 }
 
 /// Remove `parent` from the start of `child` under the operating system path
@@ -260,10 +276,29 @@ mod tests {
 
     #[cfg(target_os = "windows")]
     #[test]
+    fn normalizes_forward_slash_paths() {
+        let path =
+            normalize_path(Path::new("C:/Users/SI30/Coding/Javascript")).expect("valid path");
+        assert_eq!(path, PathBuf::from(r"C:\Users\SI30\Coding\Javascript"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
     fn normalizes_verbatim_and_forward_slash_paths() {
         let backslash = normalize_path(Path::new(r"\\?\C:\Users\SI30")).expect("valid path");
         let forward = normalize_path(Path::new("//?/C:/Users/SI30")).expect("valid path");
         assert_eq!(backslash, forward);
+        assert_eq!(backslash, PathBuf::from(r"C:\Users\SI30"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn verbatim_shared_entry_matches_a_plain_request_path() {
+        let entry =
+            normalize_path(Path::new(r"\\?\C:\Users\SI30\Coding\Javascript")).expect("valid path");
+        let requested =
+            normalize_path(Path::new("C:/Users/SI30/Coding/Javascript")).expect("valid path");
+        assert!(path_equals(&entry, &requested));
     }
 
     #[test]
