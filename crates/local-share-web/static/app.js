@@ -60,6 +60,11 @@ function formatSize(bytes) {
 
 async function getJson(url) {
     const response = await fetch(url, { headers: { Accept: "application/json" } });
+    if (response.status === 401) {
+        const redirect = encodeURIComponent(location.pathname + location.search);
+        location.href = "/login?redirect=" + redirect;
+        return new Promise(() => {});
+    }
     let body;
     try {
         body = await response.json();

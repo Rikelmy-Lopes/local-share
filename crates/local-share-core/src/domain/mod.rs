@@ -1,7 +1,9 @@
+mod auth;
 mod server;
 mod settings;
 mod shared_entry;
 
+pub use auth::{AuthConfig, SessionClaims, SessionToken};
 pub use server::{ServerConfig, ServerStatus};
 pub use settings::{validate_port, Settings, DEFAULT_PORT, MAX_PORT, MIN_PORT};
 pub use shared_entry::{

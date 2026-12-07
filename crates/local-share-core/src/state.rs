@@ -12,6 +12,8 @@ pub struct AppSnapshot {
     pub status: ServerStatus,
     /// Configured server port.
     pub port: u16,
+    /// Whether password authentication is enabled.
+    pub auth_enabled: bool,
     /// Last user-facing error.
     pub last_error: Option<ShareError>,
 }
@@ -21,6 +23,7 @@ struct AppStateData {
     entries: Vec<SharedEntry>,
     status: ServerStatus,
     port: u16,
+    auth_enabled: bool,
     last_error: Option<ShareError>,
 }
 
@@ -40,6 +43,7 @@ impl AppState {
                 entries: Vec::new(),
                 status: ServerStatus::Stopped,
                 port,
+                auth_enabled: false,
                 last_error: None,
             })),
         }
@@ -52,6 +56,7 @@ impl AppState {
             entries: state.entries.clone(),
             status: state.status.clone(),
             port: state.port,
+            auth_enabled: state.auth_enabled,
             last_error: state.last_error.clone(),
         }
     }
@@ -85,6 +90,11 @@ impl AppState {
 
     pub(crate) fn set_last_error(&self, error: Option<ShareError>) {
         self.write().last_error = error;
+    }
+
+    /// Set whether password authentication is enabled.
+    pub fn set_auth_enabled(&self, enabled: bool) {
+        self.write().auth_enabled = enabled;
     }
 
     fn read(&self) -> std::sync::RwLockReadGuard<'_, AppStateData> {

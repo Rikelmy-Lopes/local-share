@@ -1,4 +1,5 @@
 mod app;
+mod auth_repository;
 mod command_worker;
 mod locale;
 mod localization;
@@ -11,17 +12,18 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use local_share_core::handlers::{
-    AddEntriesHandler, ChangePortHandler, ClearEntriesHandler, RemoveEntryHandler,
-    StartServerHandler, StopServerHandler,
+    AddEntriesHandler, ChangePasswordHandler, ChangePortHandler, ClearEntriesHandler,
+    RemoveEntryHandler, StartServerHandler, StopServerHandler,
 };
 use local_share_core::i18n::{Locale, TextKey};
 use local_share_core::ports::{
-    LocalePort, NetworkInfoPort, ServerPort, SettingsRepository, SharedEntryRepository,
+    AuthPort, LocalePort, NetworkInfoPort, ServerPort, SettingsRepository, SharedEntryRepository,
 };
 use local_share_core::{AppState, CommandBus};
 use local_share_web::{SystemNetworkInfo, WebServer};
 
 use app::LocalShareApp;
+use auth_repository::AuthRepository;
 use command_worker::CommandQueue;
 use locale::SystemLocale;
 use settings_repository::JsonSettingsRepository;
@@ -60,9 +62,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let entries: Arc<dyn SharedEntryRepository> = Arc::new(InMemorySharedEntryRepository::new());
     let state = Arc::new(AppState::new(settings.port()));
+    state.set_auth_enabled(settings.auth().has_password());
+
+    let auth_repository = Arc::new(AuthRepository::new(Arc::clone(&settings_repository))?);
+
     let web_server = Arc::new(WebServer::new(
         Arc::clone(&entries),
         Arc::clone(&translator),
+        Arc::clone(&auth_repository) as Arc<dyn AuthPort>,
     ));
     let network: Arc<dyn NetworkInfoPort> = Arc::new(SystemNetworkInfo);
 
@@ -91,6 +98,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     bus.register(ChangePortHandler::new(
         Arc::clone(&state),
         Arc::clone(&settings_repository),
+    ))?;
+    bus.register(ChangePasswordHandler::new(
+        Arc::clone(&state),
+        Arc::clone(&settings_repository),
+        Arc::clone(&auth_repository) as Arc<dyn AuthPort>,
     ))?;
 
     let title = translator.translate(TextKey::AppTitle);

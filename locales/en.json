@@ -40,5 +40,14 @@
   "error.translation": "Could not load translations.",
   "error.command_already_registered": "Internal command error.",
   "error.unhandled_command": "Internal command error.",
-  "error.internal": "Internal error."
+  "error.internal": "Internal error.",
+  "password.show": "Set password",
+  "password.hide": "Hide password settings",
+  "password.current": "Current password",
+  "password.new": "New password",
+  "password.confirm": "Confirm new password",
+  "password.apply": "Apply",
+  "password.remove": "Remove password",
+  "password.changed": "Password changed successfully",
+  "password.mismatch": "Passwords do not match"
 }

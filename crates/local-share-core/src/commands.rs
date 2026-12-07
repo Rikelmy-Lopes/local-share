@@ -46,3 +46,12 @@ pub struct ChangePort {
 }
 
 impl Command for ChangePort {}
+
+/// Changes the authentication password.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangePassword {
+    /// New password (empty to remove password).
+    pub new: String,
+}
+
+impl Command for ChangePassword {}

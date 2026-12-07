@@ -1,4 +1,5 @@
 mod add_entries;
+mod change_password;
 mod change_port;
 mod clear_entries;
 mod remove_entry;
@@ -6,6 +7,7 @@ mod start_server;
 mod stop_server;
 
 pub use add_entries::AddEntriesHandler;
+pub use change_password::ChangePasswordHandler;
 pub use change_port::ChangePortHandler;
 pub use clear_entries::ClearEntriesHandler;
 pub use remove_entry::RemoveEntryHandler;

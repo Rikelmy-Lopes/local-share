@@ -3,6 +3,7 @@
 //! The server reads shared entries through the core [`SharedEntryRepository`]
 //! port and requires no disk access before a request path is validated.
 
+mod auth;
 mod context;
 mod encoding;
 mod filesystem;

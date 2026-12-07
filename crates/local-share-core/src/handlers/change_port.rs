@@ -105,7 +105,12 @@ mod tests {
 
         assert_eq!(state.port(), 8080);
         assert_eq!(
-            settings.saved.lock().expect("lock").map(|item| item.port()),
+            settings
+                .saved
+                .lock()
+                .expect("lock")
+                .as_ref()
+                .map(|item| item.port()),
             Some(8080)
         );
     }

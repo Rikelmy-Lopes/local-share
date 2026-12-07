@@ -1,6 +1,6 @@
-use serde_json::Value;
-
+use crate::domain::AuthConfig;
 use crate::error::ShareError;
+use serde_json::Value;
 
 /// Default server port.
 pub const DEFAULT_PORT: u16 = 1024;
@@ -10,25 +10,55 @@ pub const MIN_PORT: u16 = 1024;
 pub const MAX_PORT: u16 = 65535;
 
 /// Persisted user settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     port: u16,
+    auth: AuthConfig,
 }
 
 impl Settings {
-    /// Create settings with a validated port.
+    /// Create settings with a validated port and default auth.
     pub fn new(port: u16) -> Result<Self, ShareError> {
         if !(MIN_PORT..=MAX_PORT).contains(&port) {
             return Err(ShareError::InvalidPort {
                 value: port.to_string(),
             });
         }
-        Ok(Self { port })
+        Ok(Self {
+            port,
+            auth: AuthConfig::default(),
+        })
     }
 
     /// Server port.
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Authentication configuration.
+    pub fn auth(&self) -> &AuthConfig {
+        &self.auth
+    }
+
+    /// Set a new port, keeping auth config.
+    pub fn with_port(self, port: u16) -> Result<Self, ShareError> {
+        if !(MIN_PORT..=MAX_PORT).contains(&port) {
+            return Err(ShareError::InvalidPort {
+                value: port.to_string(),
+            });
+        }
+        Ok(Self {
+            port,
+            auth: self.auth,
+        })
+    }
+
+    /// Set a new auth config, keeping port.
+    pub fn with_auth(self, auth: AuthConfig) -> Self {
+        Self {
+            port: self.port,
+            auth,
+        }
     }
 
     /// Parse settings from a JSON string.
@@ -39,6 +69,7 @@ impl Settings {
         let object = value.as_object().ok_or_else(|| ShareError::Settings {
             detail: "settings JSON is not an object".to_owned(),
         })?;
+
         let port =
             object
                 .get("port")
@@ -50,18 +81,31 @@ impl Settings {
         let port = u16::try_from(port).map_err(|_| ShareError::Settings {
             detail: format!("settings port out of range: {port}"),
         })?;
-        Self::new(port)
+
+        let auth = object
+            .get("auth")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+
+        Self::new(port).map(|s| s.with_auth(auth))
     }
 
     /// Serialize settings to a JSON string.
     pub fn to_json(&self) -> String {
-        format!("{{\n  \"port\": {}\n}}\n", self.port)
+        format!(
+            "{{\n  \"port\": {},\n  \"auth\": {}\n}}\n",
+            self.port,
+            serde_json::to_string(&self.auth).unwrap_or_else(|_| "{}".to_owned())
+        )
     }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { port: DEFAULT_PORT }
+        Self {
+            port: DEFAULT_PORT,
+            auth: AuthConfig::default(),
+        }
     }
 }
 
@@ -96,6 +140,7 @@ mod tests {
     fn parses_valid_settings() {
         let settings = Settings::from_json(r#"{"port": 8080}"#).expect("valid settings");
         assert_eq!(settings.port(), 8080);
+        assert!(!settings.auth().has_password());
     }
 
     #[test]
@@ -115,6 +160,16 @@ mod tests {
         let settings = Settings::new(4321).expect("valid port");
         let parsed = Settings::from_json(&settings.to_json()).expect("valid JSON");
         assert_eq!(settings, parsed);
+    }
+
+    #[test]
+    fn round_trips_settings_with_auth() {
+        let settings = Settings::new(4321).expect("valid port");
+        let settings =
+            settings.with_auth(AuthConfig::with_password("test123").expect("valid password"));
+        let parsed = Settings::from_json(&settings.to_json()).expect("valid JSON");
+        assert_eq!(settings, parsed);
+        assert!(parsed.auth().has_password());
     }
 
     #[test]

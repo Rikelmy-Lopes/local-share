@@ -9,5 +9,11 @@ repository.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+argon2 = { version = "0.5", features = ["std"] }
+rand = { version = "0.9", features = ["std"] }
+hmac = "0.12"
+sha2 = "0.10"
+base64 = { version = "0.22", features = ["std"] }

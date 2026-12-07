@@ -142,6 +142,13 @@ impl CommandBus {
 - If the server is running, `ChangePort` returns `ShareError::ServerRunning`. The command check is the authoritative rule.
 - Only an accepted port is persisted. A rejected value never replaces the saved port.
 
+### Authentication
+
+- `AuthConfig` (in `local-share-core::domain`) holds the Argon2 password hash and a random session secret. It is part of `Settings`, so it persists with the same atomic JSON write.
+- `ChangePassword` changes or removes the password. It does not require the current password from the local user; it stores the new hash directly. Changing or removing the password rotates the session secret.
+- Session tokens are signed with the session secret and carry a fingerprint of that secret. Rotating the secret invalidates every existing token, so all sessions must sign in again.
+- `local-share-web` enforces auth in `auth_middleware`. Public paths are `/login`, `/api/login`, `/logout`, the assets and `/api/texts`. The rest redirect HTML requests to `/login` and return `401` for API requests when no valid session cookie is present.
+
 ### Ports
 
 | Port | Purpose | Implemented in |
@@ -150,6 +157,7 @@ impl CommandBus {
 | `NetworkInfoPort` | Get the local IP address | `local-share-web` |
 | `SharedEntryRepository` | Store and read shared entries (files and folders) | `local-share-gui` (in-memory) |
 | `SettingsRepository` | Load and save persistent settings (port) | `local-share-gui` (`settings.json` in the OS local app data directory) |
+| `AuthPort` | Read and update the authentication config (password hash and session secret) | `local-share-gui` (in-memory, persisted through `SettingsRepository`) |
 | `LocalePort` | Get the system language | `local-share-gui` |
 
 Ports follow the application needs. Do not copy a framework API into a port.

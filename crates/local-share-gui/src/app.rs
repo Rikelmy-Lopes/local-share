@@ -3,7 +3,7 @@ use std::sync::Arc;
 use eframe::egui;
 use local_share_core::command::Command;
 use local_share_core::commands::{
-    AddEntries, ChangePort, ClearEntries, RemoveEntry, StartServer, StopServer,
+    AddEntries, ChangePassword, ChangePort, ClearEntries, RemoveEntry, StartServer, StopServer,
 };
 use local_share_core::domain::{ServerStatus, SharedEntryKind};
 use local_share_core::i18n::{TextKey, Translator};
@@ -18,6 +18,11 @@ pub struct LocalShareApp {
     translator: Arc<Translator>,
     port_text: String,
     info_message: Option<TextKey>,
+    // Password settings UI state
+    show_password_settings: bool,
+    new_password: String,
+    confirm_password: String,
+    password_error: Option<String>,
 }
 
 impl LocalShareApp {
@@ -30,6 +35,10 @@ impl LocalShareApp {
             translator,
             port_text,
             info_message: None,
+            show_password_settings: false,
+            new_password: String::new(),
+            confirm_password: String::new(),
+            password_error: None,
         }
     }
 
@@ -66,6 +75,23 @@ impl LocalShareApp {
         if let Some(path) = rfd::FileDialog::new().pick_folder() {
             let _ = self.send(AddEntries { paths: vec![path] });
         }
+    }
+
+    fn handle_password_change(&mut self) {
+        self.password_error = None;
+
+        if self.new_password != self.confirm_password {
+            self.password_error = Some(self.translator.translate(TextKey::PasswordMismatch));
+            return;
+        }
+
+        let _ = self.send(ChangePassword {
+            new: self.new_password.clone(),
+        });
+
+        self.new_password.clear();
+        self.confirm_password.clear();
+        self.info_message = Some(TextKey::PasswordChanged);
     }
 }
 
@@ -222,6 +248,88 @@ impl eframe::App for LocalShareApp {
                     }
                 }
             });
+
+            ui.add_space(8.0);
+            ui.separator();
+
+            // Password settings
+            ui.horizontal(|ui| {
+                let button_text = if self.show_password_settings {
+                    TextKey::PasswordHide
+                } else {
+                    TextKey::PasswordShow
+                };
+                if ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(self.translator.translate(button_text)),
+                    )
+                    .clicked()
+                {
+                    self.show_password_settings = !self.show_password_settings;
+                    if !self.show_password_settings {
+                        self.new_password.clear();
+                        self.confirm_password.clear();
+                        self.password_error = None;
+                    }
+                }
+            });
+
+            if self.show_password_settings {
+                ui.add_space(8.0);
+                egui::Grid::new("password_settings")
+                    .num_columns(2)
+                    .spacing([8.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label(self.translator.translate(TextKey::PasswordNew));
+                        ui.add_enabled(
+                            !busy,
+                            egui::TextEdit::singleline(&mut self.new_password)
+                                .password(true)
+                                .desired_width(200.0),
+                        );
+                        ui.end_row();
+
+                        ui.label(self.translator.translate(TextKey::PasswordConfirm));
+                        ui.add_enabled(
+                            !busy,
+                            egui::TextEdit::singleline(&mut self.confirm_password)
+                                .password(true)
+                                .desired_width(200.0),
+                        );
+                        ui.end_row();
+                    });
+
+                ui.add_space(8.0);
+                if let Some(error) = &self.password_error {
+                    ui.colored_label(egui::Color32::from_rgb(220, 38, 38), error);
+                }
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            !busy && !self.new_password.is_empty(),
+                            egui::Button::new(self.translator.translate(TextKey::PasswordApply)),
+                        )
+                        .clicked()
+                    {
+                        self.handle_password_change();
+                    }
+                    if snapshot.auth_enabled
+                        && ui
+                            .add_enabled(
+                                !busy,
+                                egui::Button::new(
+                                    self.translator.translate(TextKey::PasswordRemove),
+                                ),
+                            )
+                            .clicked()
+                    {
+                        let _ = self.send(ChangePassword { new: String::new() });
+                        self.new_password.clear();
+                        self.confirm_password.clear();
+                    }
+                });
+            }
 
             ui.add_space(8.0);
             if let Some(error) = &snapshot.last_error {

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use local_share_core::domain::{path_equals, path_starts_with, SharedEntry, SharedEntryKind};
 use local_share_core::i18n::Translator;
-use local_share_core::ports::SharedEntryRepository;
+use local_share_core::ports::{AuthPort, SharedEntryRepository};
 
 use crate::filesystem::{FileSystem, SystemFileSystem};
 
@@ -12,15 +12,21 @@ pub struct WebContext {
     pub(crate) entries: Arc<dyn SharedEntryRepository>,
     pub(crate) translator: Arc<Translator>,
     pub(crate) filesystem: Arc<dyn FileSystem>,
+    pub(crate) auth: Arc<dyn AuthPort>,
 }
 
 impl WebContext {
     /// Create a context with the real filesystem.
-    pub fn new(entries: Arc<dyn SharedEntryRepository>, translator: Arc<Translator>) -> Self {
+    pub fn new(
+        entries: Arc<dyn SharedEntryRepository>,
+        translator: Arc<Translator>,
+        auth: Arc<dyn AuthPort>,
+    ) -> Self {
         Self {
             entries,
             translator,
             filesystem: Arc::new(SystemFileSystem),
+            auth,
         }
     }
 
@@ -34,7 +40,26 @@ impl WebContext {
             entries,
             translator,
             filesystem,
+            auth: Arc::new(NeverAuth),
         }
+    }
+}
+
+/// Auth port used in tests where authentication is not exercised.
+#[cfg(test)]
+struct NeverAuth;
+
+#[cfg(test)]
+impl AuthPort for NeverAuth {
+    fn auth_config(&self) -> local_share_core::domain::AuthConfig {
+        local_share_core::domain::AuthConfig::default()
+    }
+
+    fn set_auth_config(
+        &self,
+        _config: local_share_core::domain::AuthConfig,
+    ) -> Result<(), local_share_core::ShareError> {
+        Ok(())
     }
 }
 

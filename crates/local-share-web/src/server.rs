@@ -10,17 +10,19 @@ use axum::http::header::{
     CONTENT_SECURITY_POLICY, CONTENT_TYPE, RANGE, X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use local_share_core::domain::ServerConfig;
 use local_share_core::error::ShareError;
 use local_share_core::i18n::Translator;
-use local_share_core::ports::{ServerPort, SharedEntryRepository};
+use local_share_core::ports::{AuthPort, ServerPort, SharedEntryRepository};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::oneshot;
 use tokio_util::io::ReaderStream;
 
+use crate::auth::{auth_middleware, login_api, login_page, logout};
 use crate::context::WebContext;
 use crate::encoding::encode_path;
 use crate::routes::{self, Page};
@@ -42,9 +44,13 @@ struct RunningServer {
 
 impl WebServer {
     /// Create a server that reads entries from `entries`.
-    pub fn new(entries: Arc<dyn SharedEntryRepository>, translator: Arc<Translator>) -> Self {
+    pub fn new(
+        entries: Arc<dyn SharedEntryRepository>,
+        translator: Arc<Translator>,
+        auth_port: Arc<dyn AuthPort>,
+    ) -> Self {
         Self {
-            context: Arc::new(WebContext::new(entries, translator)),
+            context: Arc::new(WebContext::new(entries, translator, auth_port)),
             running: Mutex::new(None),
         }
     }
@@ -135,16 +141,25 @@ impl ServerPort for WebServer {
 
 fn build_router(context: Arc<WebContext>) -> Router {
     Router::new()
-        .route("/", get(index))
-        .route("/browse/{*path}", get(index))
+        // Public routes (no auth required).
+        .route("/login", get(login_page))
+        .route("/api/login", post(login_api))
+        .route("/logout", get(logout))
         .route("/assets/app.css", get(stylesheet))
         .route("/assets/app.js", get(script))
         .route("/api/texts", get(texts_json))
+        // Protected routes (require auth).
+        .route("/", get(index))
+        .route("/browse/{*path}", get(index))
         .route("/api/entries", get(entries_json))
         .route("/api/browse/{*path}", get(browse_json))
         .route("/files/{*path}", get(download))
         .route("/preview/{*path}", get(preview))
-        .layer(tower_http::limit::RequestBodyLimitLayer::new(1024))
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&context),
+            auth_middleware,
+        ))
+        .layer(tower_http::limit::RequestBodyLimitLayer::new(4096))
         .with_state(context)
 }
 
@@ -268,9 +283,10 @@ async fn preview(
     response
         .headers_mut()
         .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    response
-        .headers_mut()
-        .insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox allow-same-origin"));
+    response.headers_mut().insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("sandbox allow-same-origin"),
+    );
     response
         .headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));

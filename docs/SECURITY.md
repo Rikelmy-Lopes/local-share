@@ -2,7 +2,16 @@
 
 ## Scope
 
-Local Share is made for trusted local networks. Anyone on the same network who knows the address can browse and download the shared entries.
+Local Share is made for local networks. By default anyone on the same network who knows the address can browse and download the shared entries. The user can set an access password; when it is set, every visitor must sign in first.
+
+## Authentication
+
+- The password is optional. When no password is set, the website behaves as an open local share.
+- A set password is stored only as an Argon2 hash in the settings file. The plain password is never stored or logged.
+- When a password is set, the server redirects unauthenticated browser requests to `/login` and answers unauthenticated API requests with `401 Unauthorized`.
+- A successful login issues an `HttpOnly`, `SameSite=Lax` session cookie. Session tokens are signed with a random per-install secret and carry an expiry.
+- Changing or removing the password rotates the session secret. Every existing session token becomes invalid, so all active sessions are forced to sign in again.
+- The login endpoint and the session cookie are served only over the local network, consistent with the server scope.
 
 ## Rules
 

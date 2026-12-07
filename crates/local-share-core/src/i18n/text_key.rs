@@ -43,6 +43,15 @@ pub enum TextKey {
     ErrorCommandAlreadyRegistered,
     ErrorUnhandledCommand,
     ErrorInternal,
+    PasswordShow,
+    PasswordHide,
+    PasswordCurrent,
+    PasswordNew,
+    PasswordConfirm,
+    PasswordApply,
+    PasswordRemove,
+    PasswordChanged,
+    PasswordMismatch,
 }
 
 impl TextKey {
@@ -91,6 +100,15 @@ impl TextKey {
             Self::ErrorCommandAlreadyRegistered => "error.command_already_registered",
             Self::ErrorUnhandledCommand => "error.unhandled_command",
             Self::ErrorInternal => "error.internal",
+            Self::PasswordShow => "password.show",
+            Self::PasswordHide => "password.hide",
+            Self::PasswordCurrent => "password.current",
+            Self::PasswordNew => "password.new",
+            Self::PasswordConfirm => "password.confirm",
+            Self::PasswordApply => "password.apply",
+            Self::PasswordRemove => "password.remove",
+            Self::PasswordChanged => "password.changed",
+            Self::PasswordMismatch => "password.mismatch",
         }
     }
 
@@ -138,5 +156,14 @@ impl TextKey {
         Self::ErrorCommandAlreadyRegistered,
         Self::ErrorUnhandledCommand,
         Self::ErrorInternal,
+        Self::PasswordShow,
+        Self::PasswordHide,
+        Self::PasswordCurrent,
+        Self::PasswordNew,
+        Self::PasswordConfirm,
+        Self::PasswordApply,
+        Self::PasswordRemove,
+        Self::PasswordChanged,
+        Self::PasswordMismatch,
     ];
 }

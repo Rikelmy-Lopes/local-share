@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 use std::path::Path;
 
-use crate::domain::{ServerConfig, Settings, SharedEntry};
+use crate::domain::{AuthConfig, ServerConfig, Settings, SharedEntry};
 use crate::error::ShareError;
 use crate::i18n::Locale;
 
@@ -51,4 +51,13 @@ pub trait SettingsRepository: Send + Sync {
 pub trait LocalePort: Send + Sync {
     /// System locale, if supported or detectable.
     fn system_locale(&self) -> Option<Locale>;
+}
+
+/// Authentication and session management.
+pub trait AuthPort: Send + Sync {
+    /// Get the current auth configuration.
+    fn auth_config(&self) -> AuthConfig;
+
+    /// Update the auth configuration (password change/removal).
+    fn set_auth_config(&self, config: AuthConfig) -> Result<(), ShareError>;
 }
