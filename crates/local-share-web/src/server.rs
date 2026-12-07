@@ -216,7 +216,11 @@ async fn browse_json(State(context): State<Arc<WebContext>>, Path(path): Path<St
     }
 }
 
-async fn download(State(context): State<Arc<WebContext>>, Path(path): Path<String>) -> Response {
+async fn download(
+    State(context): State<Arc<WebContext>>,
+    Path(path): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     let task_context = Arc::clone(&context);
     let result = tokio::task::spawn_blocking(move || routes::download(&task_context, &path)).await;
     let download = match result {
@@ -225,15 +229,37 @@ async fn download(State(context): State<Arc<WebContext>>, Path(path): Path<Strin
         Err(error) => return internal_error(&context, error.to_string()),
     };
 
-    let file = tokio::fs::File::from_std(download.file);
-    let body = Body::from_stream(ReaderStream::new(file));
+    let (status, start, end) = match select_range(headers.get(RANGE), download.size) {
+        Ok(range) => range,
+        Err(response) => return response,
+    };
+    let length = range_length(download.size, start, end);
+
+    let mut file = tokio::fs::File::from_std(download.file);
+    if start > 0 {
+        if let Err(error) = file.seek(SeekFrom::Start(start)).await {
+            return internal_error(&context, error.to_string());
+        }
+    }
+
+    let body = Body::from_stream(ReaderStream::new(file.take(length)));
     let mut response = Response::new(body);
+    *response.status_mut() = status;
     response.headers_mut().insert(
         CONTENT_TYPE,
         HeaderValue::from_static("application/octet-stream"),
     );
-    if let Ok(length) = HeaderValue::from_str(&download.size.to_string()) {
-        response.headers_mut().insert(CONTENT_LENGTH, length);
+    response
+        .headers_mut()
+        .insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if status == StatusCode::PARTIAL_CONTENT {
+        if let Ok(value) = HeaderValue::from_str(&format!("bytes {start}-{end}/{}", download.size))
+        {
+            response.headers_mut().insert(CONTENT_RANGE, value);
+        }
+    }
+    if let Ok(value) = HeaderValue::from_str(&length.to_string()) {
+        response.headers_mut().insert(CONTENT_LENGTH, value);
     }
     if let Ok(disposition) =
         HeaderValue::from_str(&content_disposition("attachment", &download.name))
@@ -258,21 +284,12 @@ async fn preview(
         Err(error) => return internal_error(&context, error.to_string()),
     };
 
-    let requested = headers
-        .get(RANGE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| parse_range(value, preview.size));
-
+    let requested = select_range(headers.get(RANGE), preview.size);
     let (status, start, end) = match requested {
-        Some(ByteRange::Unsatisfiable) => return unsatisfiable_range(preview.size),
-        Some(ByteRange::Partial { start, end }) => (StatusCode::PARTIAL_CONTENT, start, end),
-        None => (StatusCode::OK, 0, preview.size.saturating_sub(1)),
+        Ok(range) => range,
+        Err(response) => return response,
     };
-    let length = if preview.size == 0 {
-        0
-    } else {
-        end - start + 1
-    };
+    let length = range_length(preview.size, start, end);
 
     let mut file = tokio::fs::File::from_std(preview.file);
     if start > 0 {
@@ -354,6 +371,33 @@ fn parse_range(value: &str, size: u64) -> Option<ByteRange> {
     Some(ByteRange::Partial { start, end })
 }
 
+/// Resolve the requested byte range against the file size.
+///
+/// Returns the response status and the inclusive `start`/`end` offsets to serve.
+/// An unsatisfiable range becomes a ready `416` response.
+fn select_range(
+    range: Option<&HeaderValue>,
+    size: u64,
+) -> Result<(StatusCode, u64, u64), Response> {
+    let requested = range
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| parse_range(value, size));
+    match requested {
+        Some(ByteRange::Unsatisfiable) => Err(unsatisfiable_range(size)),
+        Some(ByteRange::Partial { start, end }) => Ok((StatusCode::PARTIAL_CONTENT, start, end)),
+        None => Ok((StatusCode::OK, 0, size.saturating_sub(1))),
+    }
+}
+
+/// Number of bytes in an inclusive range, or zero for an empty file.
+fn range_length(size: u64, start: u64, end: u64) -> u64 {
+    if size == 0 {
+        0
+    } else {
+        end - start + 1
+    }
+}
+
 fn unsatisfiable_range(size: u64) -> Response {
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
@@ -422,6 +466,30 @@ mod tests {
         let value = content_disposition("attachment", "a\"b\n.txt");
         assert!(!value.contains('\n'));
         assert!(value.contains("filename=\"a_b_.txt\""));
+    }
+
+    #[test]
+    fn selects_partial_ranges_for_downloads() {
+        let partial = HeaderValue::from_static("bytes=10-19");
+        let Ok(range) = select_range(Some(&partial), 100) else {
+            panic!("range should be satisfiable");
+        };
+        assert_eq!(range, (StatusCode::PARTIAL_CONTENT, 10, 19));
+        assert_eq!(range_length(100, 10, 19), 10);
+
+        let Ok(full) = select_range(None, 100) else {
+            panic!("missing range should serve the whole file");
+        };
+        assert_eq!(full, (StatusCode::OK, 0, 99));
+
+        let Ok(empty) = select_range(None, 0) else {
+            panic!("empty file should still respond");
+        };
+        assert_eq!(empty, (StatusCode::OK, 0, 0));
+        assert_eq!(range_length(0, 0, 0), 0);
+
+        let unsatisfiable = HeaderValue::from_static("bytes=200-");
+        assert!(select_range(Some(&unsatisfiable), 100).is_err());
     }
 
     #[test]
