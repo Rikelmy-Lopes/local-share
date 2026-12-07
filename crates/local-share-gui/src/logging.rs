@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::prelude::*;
 
@@ -131,11 +131,13 @@ impl<'a> Write for LogGuard<'a> {
 
 /// Initialize logging to the rotating file and, in debug builds, to stderr.
 pub fn init(path: Option<PathBuf>) -> Result<(), io::Error> {
-    let level = default_level();
+    let filter = log_filter();
     let Some(path) = path else {
         return tracing_subscriber::fmt()
             .with_writer(io::stderr)
-            .with_max_level(level)
+            .with_max_level(LevelFilter::TRACE)
+            .finish()
+            .with(filter)
             .try_init()
             .map_err(|error| io::Error::other(error.to_string()));
     };
@@ -143,13 +145,13 @@ pub fn init(path: Option<PathBuf>) -> Result<(), io::Error> {
     let log = RotatingLog::new(path)?;
     let file_layer = tracing_subscriber::fmt::layer()
         .with_writer(log)
-        .with_filter(level);
+        .with_filter(filter.clone());
 
     #[cfg(debug_assertions)]
     {
         let stderr_layer = tracing_subscriber::fmt::layer()
             .with_writer(io::stderr)
-            .with_filter(level);
+            .with_filter(filter);
         tracing_subscriber::registry()
             .with(file_layer)
             .with(stderr_layer)
@@ -166,10 +168,13 @@ pub fn init(path: Option<PathBuf>) -> Result<(), io::Error> {
     }
 }
 
-/// Highest verbosity written to the log. Dependencies may emit trace events;
-/// they are dropped here.
-fn default_level() -> LevelFilter {
-    LevelFilter::DEBUG
+/// Highest verbosity written to the log, limited to this workspace's crates.
+/// Events from dependencies are dropped.
+fn log_filter() -> Targets {
+    Targets::new()
+        .with_target("local_share_gui", LevelFilter::DEBUG)
+        .with_target("local_share_core", LevelFilter::DEBUG)
+        .with_target("local_share_web", LevelFilter::DEBUG)
 }
 
 #[cfg(test)]
@@ -179,22 +184,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_level_keeps_debug() {
-        assert_eq!(default_level(), LevelFilter::DEBUG);
-    }
-
-    #[test]
-    fn filters_trace_events() {
+    fn keeps_project_debug_events() {
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let subscriber = tracing_subscriber::fmt()
             .with_writer(Buffer(Arc::clone(&buffer)))
-            .with_max_level(default_level())
-            .finish();
+            .with_max_level(LevelFilter::TRACE)
+            .finish()
+            .with(log_filter());
 
         tracing::subscriber::with_default(subscriber, || {
-            tracing::trace!("trace-event");
-            tracing::debug!("debug-event");
-            tracing::info!("info-event");
+            tracing::trace!(target: "local_share_core", "trace-event");
+            tracing::debug!(target: "local_share_core", "debug-event");
+            tracing::info!(target: "local_share_web", "info-event");
         });
 
         let output = String::from_utf8(
@@ -207,6 +208,29 @@ mod tests {
         assert!(!output.contains("trace-event"));
         assert!(output.contains("debug-event"));
         assert!(output.contains("info-event"));
+    }
+
+    #[test]
+    fn drops_dependency_events() {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(Buffer(Arc::clone(&buffer)))
+            .finish()
+            .with(log_filter());
+
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::error!(target: "wgpu_hal::vulkan::instance", "dependency-event");
+            tracing::info!(target: "eframe", "dependency-event");
+        });
+
+        let output = String::from_utf8(
+            buffer
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+        )
+        .expect("utf-8 log output");
+        assert!(!output.contains("dependency-event"));
     }
 
     #[derive(Clone)]

@@ -279,7 +279,8 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 - The log file is appended to. A new file is started when the previous one exceeds 5 MB; keep the last 3 files.
 - In debug builds, logs also go to stderr.
 - Log at `warn` or `error` for recoverable failures, and `info` for lifecycle events (server start, stop, settings load). Never log file contents.
-- Default log level: `debug`. `trace` events, including those from dependencies, are not written.
+- Default log level: `debug`. `trace` events are not written.
+- Only events from this workspace's crates (`local_share_gui`, `local_share_core`, `local_share_web`) are written. Events from dependencies, such as `eframe` or `wgpu_hal`, are dropped at any level.
 - Never write generated files into the installation directory.
 - Do not log full shared entry paths unless needed for diagnosis.
 - Missing, invalid or outdated settings use safe defaults and log a warning.
