@@ -10,6 +10,7 @@ use local_share_core::i18n::{TextKey, Translator};
 use local_share_core::{AppState, ShareError};
 
 use crate::command_worker::CommandQueue;
+use crate::theme;
 
 /// Application window.
 pub struct LocalShareApp {
@@ -113,256 +114,344 @@ impl eframe::App for LocalShareApp {
         let snapshot = self.state.snapshot();
 
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading(self.translator.translate(TextKey::AppTitle));
-            ui.add_space(8.0);
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(theme::SPACING / 2.0);
 
-            ui.horizontal(|ui| {
-                let color = status_color(&snapshot.status);
-                ui.colored_label(color, "●");
-                ui.strong(self.translator.translate(snapshot.status.text_key()));
-
-                if let Some(address) = snapshot.status.address() {
-                    ui.separator();
                     ui.label(
-                        self.translator
-                            .translate_args(TextKey::ServerAddress, &[("address", address)]),
+                        egui::RichText::new(self.translator.translate(TextKey::AppTitle))
+                            .heading()
+                            .strong(),
                     );
-                }
-            });
 
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(self.translator.translate(TextKey::ServerPortLabel));
-                let enabled = !snapshot.status.is_active() && !busy;
-                let response = ui.add_enabled(
-                    enabled,
-                    egui::TextEdit::singleline(&mut self.port_text).desired_width(90.0),
-                );
-                if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                    self.apply_port_if_changed(snapshot.port);
-                }
+                    ui.add_space(theme::SECTION_GAP);
 
-                let button_text = if snapshot.status.is_active() {
-                    TextKey::ServerStop
-                } else {
-                    TextKey::ServerStart
-                };
-                if ui
-                    .add_enabled(
-                        !busy,
-                        egui::Button::new(self.translator.translate(button_text)),
-                    )
-                    .clicked()
-                {
-                    if snapshot.status.is_active() {
-                        let _ = self.send(StopServer);
+                    theme::card(ui).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let color = status_color(&snapshot.status);
+                            ui.colored_label(
+                                color,
+                                egui::RichText::new("●").size(theme::STATUS_DOT_SIZE),
+                            );
+                            ui.label(
+                                egui::RichText::new(
+                                    self.translator.translate(snapshot.status.text_key()),
+                                )
+                                .strong(),
+                            );
+
+                            if let Some(address) = snapshot.status.address() {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.label(
+                                            egui::RichText::new(self.translator.translate_args(
+                                                TextKey::ServerAddress,
+                                                &[("address", address)],
+                                            ))
+                                            .weak()
+                                            .monospace(),
+                                        );
+                                    },
+                                );
+                            }
+                        });
+
+                        ui.add_space(theme::SPACING / 2.0);
+
+                        ui.horizontal(|ui| {
+                            ui.label(self.translator.translate(TextKey::ServerPortLabel));
+                            let enabled = !snapshot.status.is_active() && !busy;
+                            let response = ui.add_enabled(
+                                enabled,
+                                egui::TextEdit::singleline(&mut self.port_text)
+                                    .desired_width(theme::PORT_FIELD_WIDTH),
+                            );
+                            if response.lost_focus()
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                            {
+                                self.apply_port_if_changed(snapshot.port);
+                            }
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let button_text = if snapshot.status.is_active() {
+                                        TextKey::ServerStop
+                                    } else {
+                                        TextKey::ServerStart
+                                    };
+                                    let button = egui::Button::new(
+                                        egui::RichText::new(self.translator.translate(button_text))
+                                            .color(theme::TEXT_ON_ACCENT)
+                                            .strong(),
+                                    )
+                                    .min_size(egui::vec2(
+                                        theme::ACTION_BUTTON_WIDTH,
+                                        theme::ACTION_BUTTON_HEIGHT,
+                                    ))
+                                    .fill(
+                                        if snapshot.status.is_active() {
+                                            theme::STOP
+                                        } else {
+                                            theme::START
+                                        },
+                                    );
+                                    if ui.add_enabled(!busy, button).clicked() {
+                                        if snapshot.status.is_active() {
+                                            let _ = self.send(StopServer);
+                                        } else {
+                                            self.apply_port_if_changed(snapshot.port);
+                                            let _ = self.send(StartServer);
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                    });
+
+                    ui.add_space(theme::SECTION_GAP);
+
+                    if snapshot.entries.is_empty() {
+                        theme::card(ui).show(ui, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(theme::SPACING);
+                                ui.weak(self.translator.translate(TextKey::EntriesEmpty));
+                                ui.add_space(theme::SPACING);
+                            });
+                        });
                     } else {
-                        self.apply_port_if_changed(snapshot.port);
-                        let _ = self.send(StartServer);
-                    }
-                }
-            });
-
-            ui.add_space(8.0);
-            ui.separator();
-
-            if snapshot.entries.is_empty() {
-                ui.label(self.translator.translate(TextKey::EntriesEmpty));
-            } else {
-                egui::ScrollArea::vertical()
-                    .max_height(320.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        for entry in &snapshot.entries {
-                            ui.horizontal(|ui| {
-                                ui.label(entry.name());
-                                let detail = match entry.kind() {
-                                    SharedEntryKind::File => entry
-                                        .size()
-                                        .map(|size| self.translator.format_size(size))
-                                        .unwrap_or_default(),
-                                    SharedEntryKind::Folder => String::new(),
-                                };
-                                if !detail.is_empty() {
-                                    ui.weak(detail);
+                        egui::ScrollArea::vertical()
+                            .max_height(theme::ENTRY_LIST_MAX_HEIGHT)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for (index, entry) in snapshot.entries.iter().enumerate() {
+                                    if index > 0 {
+                                        ui.add_space(theme::SPACING / 2.0);
+                                    }
+                                    theme::row(ui).show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(entry.name());
+                                            let detail = match entry.kind() {
+                                                SharedEntryKind::File => entry
+                                                    .size()
+                                                    .map(|size| self.translator.format_size(size))
+                                                    .unwrap_or_default(),
+                                                SharedEntryKind::Folder => String::new(),
+                                            };
+                                            if !detail.is_empty() {
+                                                ui.weak(detail);
+                                            }
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui
+                                                        .add_enabled(
+                                                            !busy,
+                                                            egui::Button::new(
+                                                                self.translator.translate(
+                                                                    TextKey::EntriesRemove,
+                                                                ),
+                                                            ),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        let _ = self.send(RemoveEntry {
+                                                            path: entry.path().to_path_buf(),
+                                                        });
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    });
                                 }
+                            });
+                    }
+
+                    ui.add_space(theme::SECTION_GAP);
+
+                    theme::card(ui).show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(
+                                    !busy,
+                                    egui::Button::new(
+                                        self.translator.translate(TextKey::ActionsAddFiles),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                self.add_files();
+                            }
+                            if ui
+                                .add_enabled(
+                                    !busy,
+                                    egui::Button::new(
+                                        self.translator.translate(TextKey::ActionsAddFolder),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                self.add_folder();
+                            }
+                            if ui
+                                .add_enabled(
+                                    !busy,
+                                    egui::Button::new(
+                                        self.translator.translate(TextKey::ActionsClear),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                let _ = self.send(ClearEntries);
+                            }
+                        });
+
+                        ui.add_space(theme::SPACING / 2.0);
+
+                        let address = snapshot.status.address();
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(
+                                    address.is_some(),
+                                    egui::Button::new(
+                                        self.translator.translate(TextKey::ActionsCopyAddress),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                if let Some(address) = address {
+                                    ui.ctx().copy_text(address.to_owned());
+                                    self.info_message = Some(TextKey::MessageCopied);
+                                }
+                            }
+                            if ui
+                                .add_enabled(
+                                    address.is_some(),
+                                    egui::Button::new(
+                                        self.translator.translate(TextKey::ActionsOpenAddress),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                if let Some(address) = address {
+                                    ui.ctx().open_url(egui::OpenUrl::new_tab(format!(
+                                        "http://{address}"
+                                    )));
+                                }
+                            }
+                        });
+                    });
+
+                    ui.add_space(theme::SECTION_GAP);
+
+                    let button_text = if self.show_password_settings {
+                        TextKey::PasswordHide
+                    } else {
+                        TextKey::PasswordShow
+                    };
+                    if ui
+                        .add_enabled(
+                            !busy,
+                            egui::Button::new(self.translator.translate(button_text)),
+                        )
+                        .clicked()
+                    {
+                        self.show_password_settings = !self.show_password_settings;
+                        if !self.show_password_settings {
+                            self.new_password.clear();
+                            self.confirm_password.clear();
+                            self.password_error = None;
+                        }
+                    }
+
+                    if self.show_password_settings {
+                        ui.add_space(theme::SPACING / 2.0);
+                        theme::card(ui).show(ui, |ui| {
+                            egui::Grid::new("password_settings")
+                                .num_columns(2)
+                                .spacing([theme::GRID_SPACING_X, theme::GRID_SPACING_Y])
+                                .show(ui, |ui| {
+                                    ui.label(self.translator.translate(TextKey::PasswordNew));
+                                    ui.add_enabled(
+                                        !busy,
+                                        egui::TextEdit::singleline(&mut self.new_password)
+                                            .password(true)
+                                            .desired_width(theme::PASSWORD_FIELD_WIDTH),
+                                    );
+                                    ui.end_row();
+
+                                    ui.label(self.translator.translate(TextKey::PasswordConfirm));
+                                    ui.add_enabled(
+                                        !busy,
+                                        egui::TextEdit::singleline(&mut self.confirm_password)
+                                            .password(true)
+                                            .desired_width(theme::PASSWORD_FIELD_WIDTH),
+                                    );
+                                    ui.end_row();
+                                });
+
+                            ui.add_space(theme::SECTION_GAP);
+                            if let Some(error) = &self.password_error {
+                                ui.colored_label(ui.visuals().error_fg_color, error);
+                            }
+                            ui.horizontal(|ui| {
                                 if ui
                                     .add_enabled(
-                                        !busy,
+                                        !busy && !self.new_password.is_empty(),
                                         egui::Button::new(
-                                            self.translator.translate(TextKey::EntriesRemove),
+                                            self.translator.translate(TextKey::PasswordApply),
                                         ),
                                     )
                                     .clicked()
                                 {
-                                    let _ = self.send(RemoveEntry {
-                                        path: entry.path().to_path_buf(),
-                                    });
+                                    self.handle_password_change();
+                                }
+                                if snapshot.auth_enabled
+                                    && ui
+                                        .add_enabled(
+                                            !busy,
+                                            egui::Button::new(
+                                                self.translator.translate(TextKey::PasswordRemove),
+                                            ),
+                                        )
+                                        .clicked()
+                                {
+                                    let _ = self.send(ChangePassword { new: String::new() });
+                                    self.new_password.clear();
+                                    self.confirm_password.clear();
                                 }
                             });
+                        });
+                    }
+
+                    if let Some(error) = &snapshot.last_error {
+                        if !error.is_internal() {
+                            ui.add_space(theme::SECTION_GAP);
+                            theme::message(ui.visuals().error_fg_color).show(ui, |ui| {
+                                ui.colored_label(
+                                    ui.visuals().error_fg_color,
+                                    self.translator.translate(error.text_key()),
+                                );
+                            });
                         }
-                    });
-            }
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(
-                        !busy,
-                        egui::Button::new(self.translator.translate(TextKey::ActionsAddFiles)),
-                    )
-                    .clicked()
-                {
-                    self.add_files();
-                }
-                if ui
-                    .add_enabled(
-                        !busy,
-                        egui::Button::new(self.translator.translate(TextKey::ActionsAddFolder)),
-                    )
-                    .clicked()
-                {
-                    self.add_folder();
-                }
-                if ui
-                    .add_enabled(
-                        !busy,
-                        egui::Button::new(self.translator.translate(TextKey::ActionsClear)),
-                    )
-                    .clicked()
-                {
-                    let _ = self.send(ClearEntries);
-                }
-                let address = snapshot.status.address();
-                if ui
-                    .add_enabled(
-                        address.is_some(),
-                        egui::Button::new(self.translator.translate(TextKey::ActionsCopyAddress)),
-                    )
-                    .clicked()
-                {
-                    if let Some(address) = address {
-                        ui.ctx().copy_text(address.to_owned());
-                        self.info_message = Some(TextKey::MessageCopied);
-                    }
-                }
-                if ui
-                    .add_enabled(
-                        address.is_some(),
-                        egui::Button::new(self.translator.translate(TextKey::ActionsOpenAddress)),
-                    )
-                    .clicked()
-                {
-                    if let Some(address) = address {
-                        ui.ctx()
-                            .open_url(egui::OpenUrl::new_tab(format!("http://{address}")));
-                    }
-                }
-            });
-
-            ui.add_space(8.0);
-            ui.separator();
-
-            // Password settings
-            ui.horizontal(|ui| {
-                let button_text = if self.show_password_settings {
-                    TextKey::PasswordHide
-                } else {
-                    TextKey::PasswordShow
-                };
-                if ui
-                    .add_enabled(
-                        !busy,
-                        egui::Button::new(self.translator.translate(button_text)),
-                    )
-                    .clicked()
-                {
-                    self.show_password_settings = !self.show_password_settings;
-                    if !self.show_password_settings {
-                        self.new_password.clear();
-                        self.confirm_password.clear();
-                        self.password_error = None;
-                    }
-                }
-            });
-
-            if self.show_password_settings {
-                ui.add_space(8.0);
-                egui::Grid::new("password_settings")
-                    .num_columns(2)
-                    .spacing([8.0, 8.0])
-                    .show(ui, |ui| {
-                        ui.label(self.translator.translate(TextKey::PasswordNew));
-                        ui.add_enabled(
-                            !busy,
-                            egui::TextEdit::singleline(&mut self.new_password)
-                                .password(true)
-                                .desired_width(200.0),
-                        );
-                        ui.end_row();
-
-                        ui.label(self.translator.translate(TextKey::PasswordConfirm));
-                        ui.add_enabled(
-                            !busy,
-                            egui::TextEdit::singleline(&mut self.confirm_password)
-                                .password(true)
-                                .desired_width(200.0),
-                        );
-                        ui.end_row();
-                    });
-
-                ui.add_space(8.0);
-                if let Some(error) = &self.password_error {
-                    ui.colored_label(egui::Color32::from_rgb(220, 38, 38), error);
-                }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            !busy && !self.new_password.is_empty(),
-                            egui::Button::new(self.translator.translate(TextKey::PasswordApply)),
-                        )
-                        .clicked()
-                    {
-                        self.handle_password_change();
-                    }
-                    if snapshot.auth_enabled
-                        && ui
-                            .add_enabled(
-                                !busy,
-                                egui::Button::new(
-                                    self.translator.translate(TextKey::PasswordRemove),
-                                ),
-                            )
-                            .clicked()
-                    {
-                        let _ = self.send(ChangePassword { new: String::new() });
-                        self.new_password.clear();
-                        self.confirm_password.clear();
+                    } else if let Some(info) = self.info_message {
+                        ui.add_space(theme::SECTION_GAP);
+                        theme::message(ui.visuals().hyperlink_color).show(ui, |ui| {
+                            ui.label(self.translator.translate(info));
+                        });
                     }
                 });
-            }
-
-            ui.add_space(8.0);
-            if let Some(error) = &snapshot.last_error {
-                if !error.is_internal() {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(220, 38, 38),
-                        self.translator.translate(error.text_key()),
-                    );
-                }
-            } else if let Some(message) = self.info_message {
-                ui.label(self.translator.translate(message));
-            }
         });
     }
 }
 
 fn status_color(status: &ServerStatus) -> egui::Color32 {
     match status {
-        ServerStatus::Stopped => egui::Color32::GRAY,
-        ServerStatus::Starting => egui::Color32::from_rgb(202, 138, 4),
-        ServerStatus::Running { .. } => egui::Color32::from_rgb(22, 163, 74),
-        ServerStatus::Error(_) => egui::Color32::from_rgb(220, 38, 38),
+        ServerStatus::Stopped => theme::STATUS_STOPPED,
+        ServerStatus::Starting => theme::STATUS_STARTING,
+        ServerStatus::Running { .. } => theme::STATUS_RUNNING,
+        ServerStatus::Error(_) => theme::STATUS_ERROR,
     }
 }

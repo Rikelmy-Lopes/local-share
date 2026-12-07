@@ -7,6 +7,7 @@ mod logging;
 mod paths;
 mod settings_repository;
 mod shared_entry_repository;
+mod theme;
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -109,10 +110,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let commands = CommandQueue::new(bus)?;
     let app = LocalShareApp::new(commands, Arc::clone(&state), Arc::clone(&translator));
 
+    let native_options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_inner_size([theme::WINDOW_WIDTH, theme::WINDOW_HEIGHT])
+            .with_min_inner_size([theme::MIN_WINDOW_WIDTH, theme::MIN_WINDOW_HEIGHT]),
+        ..Default::default()
+    };
     eframe::run_native(
         &title,
-        eframe::NativeOptions::default(),
-        Box::new(move |_context| Ok(Box::new(app))),
+        native_options,
+        Box::new(move |context| {
+            theme::apply(&context.egui_ctx);
+            Ok(Box::new(app))
+        }),
     )?;
     Ok(())
 }

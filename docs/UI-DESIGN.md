@@ -44,6 +44,13 @@
 
 Follows the system light or dark theme.
 
+- Rounded corners: 12 px on cards and 8 px on widgets.
+- Sections use cards: server status and control, entry rows, actions, password settings.
+- Accent color: blue. Start is green, Stop is red.
+- Floating scroll bars and 7 px spacing between widgets.
+- Default window size: 480 × 540. Minimum: 400 × 420.
+- Colors and sizes live in `crates/local-share-gui/src/theme.rs` as constants.
+
 ### Rules
 
 This document owns UI behavior. Architecture boundaries live in [ARCHITECTURE.md#command-pattern](ARCHITECTURE.md#command-pattern) and [ARCHITECTURE.md#gui-crate](ARCHITECTURE.md#gui-crate).
