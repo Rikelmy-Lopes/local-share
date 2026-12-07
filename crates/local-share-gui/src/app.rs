@@ -113,6 +113,13 @@ impl eframe::App for LocalShareApp {
 
         let snapshot = self.state.snapshot();
 
+        if snapshot.status.is_active() {
+            // The connected user count expires over time, so refresh it even
+            // when the user does not interact with the window.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+        }
+
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -209,6 +216,13 @@ impl eframe::App for LocalShareApp {
                                 },
                             );
                         });
+
+                        ui.add_space(theme::SPACING / 2.0);
+
+                        ui.weak(self.translator.translate_args(
+                            TextKey::ServerConnectedUsers,
+                            &[("count", &snapshot.connected_users.to_string())],
+                        ));
                     });
 
                     ui.add_space(theme::SECTION_GAP);

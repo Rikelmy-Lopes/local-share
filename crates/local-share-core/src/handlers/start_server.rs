@@ -41,6 +41,7 @@ impl CommandHandler<StartServer> for StartServerHandler {
         }
 
         self.state.set_last_error(None);
+        self.state.clear_visitors();
         self.state.set_status(ServerStatus::Starting);
 
         let address = match self.network.local_ip() {
@@ -123,6 +124,7 @@ mod tests {
     #[test]
     fn starts_server_and_shows_address() {
         let state = Arc::new(AppState::new(1024));
+        state.record_visitor("0123456789abcdef0123456789abcdef");
         let server = Arc::new(FakeServer::default());
         let handler = handler(
             Arc::clone(&state),
@@ -138,6 +140,7 @@ mod tests {
                 address: "192.168.0.10:1024".to_owned()
             }
         );
+        assert_eq!(state.connected_users(), 0);
         assert!(*server.started.lock().expect("lock"));
     }
 

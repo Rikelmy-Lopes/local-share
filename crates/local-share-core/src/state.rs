@@ -1,6 +1,7 @@
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
 
-use crate::domain::{ServerStatus, SharedEntry};
+use crate::domain::{ServerStatus, SharedEntry, VisitorRegistry};
 use crate::error::ShareError;
 
 /// Immutable view of the shared application state.
@@ -14,6 +15,8 @@ pub struct AppSnapshot {
     pub port: u16,
     /// Whether password authentication is enabled.
     pub auth_enabled: bool,
+    /// Visitors seen on the website in the last 30 seconds.
+    pub connected_users: usize,
     /// Last user-facing error.
     pub last_error: Option<ShareError>,
 }
@@ -33,6 +36,7 @@ struct AppStateData {
 #[derive(Debug, Clone)]
 pub struct AppState {
     inner: Arc<RwLock<AppStateData>>,
+    visitors: Arc<Mutex<VisitorRegistry>>,
 }
 
 impl AppState {
@@ -46,19 +50,43 @@ impl AppState {
                 auth_enabled: false,
                 last_error: None,
             })),
+            visitors: Arc::new(Mutex::new(VisitorRegistry::new())),
         }
     }
 
     /// Read a consistent snapshot.
     pub fn snapshot(&self) -> AppSnapshot {
         let state = self.read();
+        let connected_users = self.visitors().count(Instant::now());
         AppSnapshot {
             entries: state.entries.clone(),
             status: state.status.clone(),
             port: state.port,
             auth_enabled: state.auth_enabled,
+            connected_users,
             last_error: state.last_error.clone(),
         }
+    }
+
+    /// Record activity from the website visitor `id`.
+    pub fn record_visitor(&self, id: &str) {
+        self.visitors().record(id, Instant::now());
+    }
+
+    /// Visitors seen on the website in the last 30 seconds.
+    pub fn connected_users(&self) -> usize {
+        self.visitors().count(Instant::now())
+    }
+
+    /// Forget every tracked visitor.
+    pub fn clear_visitors(&self) {
+        self.visitors().clear();
+    }
+
+    fn visitors(&self) -> std::sync::MutexGuard<'_, VisitorRegistry> {
+        self.visitors
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Current server status.
@@ -121,6 +149,29 @@ mod tests {
         assert_eq!(snapshot.port, 8080);
         assert_eq!(snapshot.status, ServerStatus::Stopped);
         assert!(snapshot.entries.is_empty());
+        assert_eq!(snapshot.connected_users, 0);
         assert!(snapshot.last_error.is_none());
+    }
+
+    #[test]
+    fn counts_recorded_visitors_once() {
+        let state = AppState::new(8080);
+        let visitor = "0123456789abcdef0123456789abcdef";
+
+        state.record_visitor(visitor);
+        state.record_visitor(visitor);
+
+        assert_eq!(state.connected_users(), 1);
+        assert_eq!(state.snapshot().connected_users, 1);
+    }
+
+    #[test]
+    fn clear_visitors_resets_the_count() {
+        let state = AppState::new(8080);
+        state.record_visitor("0123456789abcdef0123456789abcdef");
+
+        state.clear_visitors();
+
+        assert_eq!(state.connected_users(), 0);
     }
 }

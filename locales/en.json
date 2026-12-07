@@ -6,6 +6,7 @@
   "server.status.error": "Error",
   "server.address": "Open {address} on another device",
   "server.port.label": "Port",
+  "server.connected_users": "Connected users: {count}",
   "server.start": "Start",
   "server.stop": "Stop",
   "entries.empty": "No files or folders added",

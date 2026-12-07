@@ -71,6 +71,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Arc::clone(&entries),
         Arc::clone(&translator),
         Arc::clone(&auth_repository) as Arc<dyn AuthPort>,
+        Arc::clone(&state),
     ));
     let network: Arc<dyn NetworkInfoPort> = Arc::new(SystemNetworkInfo);
 

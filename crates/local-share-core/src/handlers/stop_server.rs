@@ -30,6 +30,7 @@ impl CommandHandler<StopServer> for StopServerHandler {
             return Err(error);
         }
 
+        self.state.clear_visitors();
         self.state.set_status(ServerStatus::Stopped);
         self.state.set_last_error(None);
         tracing::info!("server stopped");
@@ -74,6 +75,7 @@ mod tests {
         state.set_status(ServerStatus::Running {
             address: "192.168.0.10:1024".to_owned(),
         });
+        state.record_visitor("0123456789abcdef0123456789abcdef");
         let server = Arc::new(FakeServer::default());
 
         StopServerHandler::new(
@@ -84,6 +86,7 @@ mod tests {
         .expect("server stops");
 
         assert_eq!(state.status(), ServerStatus::Stopped);
+        assert_eq!(state.connected_users(), 0);
         assert!(*server.stopped.lock().expect("lock"));
     }
 

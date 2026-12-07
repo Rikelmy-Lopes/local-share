@@ -4,6 +4,7 @@ use std::sync::Arc;
 use local_share_core::domain::{path_equals, path_starts_with, SharedEntry, SharedEntryKind};
 use local_share_core::i18n::Translator;
 use local_share_core::ports::{AuthPort, SharedEntryRepository};
+use local_share_core::AppState;
 
 use crate::filesystem::{FileSystem, SystemFileSystem};
 
@@ -13,6 +14,7 @@ pub struct WebContext {
     pub(crate) translator: Arc<Translator>,
     pub(crate) filesystem: Arc<dyn FileSystem>,
     pub(crate) auth: Arc<dyn AuthPort>,
+    pub(crate) state: Arc<AppState>,
 }
 
 impl WebContext {
@@ -21,12 +23,14 @@ impl WebContext {
         entries: Arc<dyn SharedEntryRepository>,
         translator: Arc<Translator>,
         auth: Arc<dyn AuthPort>,
+        state: Arc<AppState>,
     ) -> Self {
         Self {
             entries,
             translator,
             filesystem: Arc::new(SystemFileSystem),
             auth,
+            state,
         }
     }
 
@@ -41,6 +45,7 @@ impl WebContext {
             translator,
             filesystem,
             auth: Arc::new(NeverAuth),
+            state: Arc::new(AppState::new(0)),
         }
     }
 }

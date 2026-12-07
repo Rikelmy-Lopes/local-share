@@ -18,6 +18,7 @@ use local_share_core::domain::ServerConfig;
 use local_share_core::error::ShareError;
 use local_share_core::i18n::Translator;
 use local_share_core::ports::{AuthPort, ServerPort, SharedEntryRepository};
+use local_share_core::AppState;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::oneshot;
 use tokio_util::io::ReaderStream;
@@ -25,6 +26,7 @@ use tokio_util::io::ReaderStream;
 use crate::auth::{auth_middleware, login_api, login_page, logout};
 use crate::context::WebContext;
 use crate::encoding::encode_path;
+use crate::presence::visitor_middleware;
 use crate::routes::{self, Page};
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
@@ -48,9 +50,10 @@ impl WebServer {
         entries: Arc<dyn SharedEntryRepository>,
         translator: Arc<Translator>,
         auth_port: Arc<dyn AuthPort>,
+        state: Arc<AppState>,
     ) -> Self {
         Self {
-            context: Arc::new(WebContext::new(entries, translator, auth_port)),
+            context: Arc::new(WebContext::new(entries, translator, auth_port, state)),
             running: Mutex::new(None),
         }
     }
@@ -160,6 +163,10 @@ fn build_router(context: Arc<WebContext>) -> Router {
             auth_middleware,
         ))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(4096))
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&context),
+            visitor_middleware,
+        ))
         .with_state(context)
 }
 

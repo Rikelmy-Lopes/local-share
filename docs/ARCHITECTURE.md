@@ -61,6 +61,7 @@ local-share/
 - `ServerStatus`: `Stopped`, `Starting`, `Running { address }`, `Error(ShareError)`.
 - `ServerConfig`: port.
 - `Settings`: persisted user settings. Currently only the server port.
+- `VisitorRegistry`: unique website visitors seen in the last 30 seconds, keyed by a random browser visitor id. In memory only.
 - `ShareError`: typed errors (entry not found, access denied, port in use, invalid port, server running, no network, I/O, internal command errors).
 - `Locale`: language code (`en`).
 - `TextKey`: all translation keys used by the program.
@@ -176,6 +177,8 @@ Ports follow the application needs. Do not copy a framework API into a port.
 
 Shared state (`Arc<RwLock<...>>`) with the entry list, server status, port and last error. The server address is stored inside `ServerStatus::Running { address }`. Handlers write to it. The UI reads from it.
 
+`AppState` also owns the visitor registry. The website records each request through `record_visitor`; `snapshot` reports the count of visitors active in the last 30 seconds as `connected_users`. Starting and stopping the server clears the registry.
+
 ## Localization (i18n)
 
 - Translations are `.json` files in `locales/` at the workspace root. One file per language, named by language code (`en.json`).
@@ -222,6 +225,7 @@ Flat JSON. Keys use dots. Placeholders use `{name}`.
 - Local IP detection with `local-ip-address`.
 - Reads shared entries only through the `SharedEntryRepository` port.
 - Route handlers are plain functions that receive data and return data (status, headers, body). `axum` only connects them to HTTP. This lets unit tests call them without a server.
+- A visitor middleware records every browser with a random `local_share_visitor` cookie and passes the id to `AppState`. The GUI shows the resulting count; the count is not served by an HTTP route.
 
 ### HTTP routes
 
@@ -248,7 +252,7 @@ Security rules for file access: [SECURITY.md](SECURITY.md).
 ## GUI crate
 
 - `eframe::App` implementation.
-- Each frame: read `AppState`, draw widgets, enqueue Commands for user actions.
+- Each frame: read `AppState`, draw widgets, enqueue Commands for user actions. While the server is active, the window repaints once per second so the connected user count stays current.
 - A command worker thread owns the `CommandBus` and runs the handlers. The UI only enqueues commands and reads state.
 - Native file dialog with `rfd`.
 - Embeds `locales/*.json` and builds the `Translator`.

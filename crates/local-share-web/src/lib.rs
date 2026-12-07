@@ -8,6 +8,7 @@ mod context;
 mod encoding;
 mod filesystem;
 mod network;
+mod presence;
 mod routes;
 mod server;
 
