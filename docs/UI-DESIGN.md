@@ -12,7 +12,7 @@
 
 1. Status: server status, address, port field, Start/Stop button.
 2. Entry list: name, type or size, remove button per entry.
-3. Actions: Add files, Add folder, Clear, Copy address.
+3. Actions: Add files, Add folder, Clear, Copy address, Open in browser.
 4. Message bar: last error or info.
 
 ### Behavior
@@ -29,6 +29,7 @@
 | Command running | Command buttons and the port field are disabled until the command finishes. |
 | Drag and drop | Dropped files and folders are added to the list. |
 | Copy | Copies the address to the clipboard. |
+| Open in browser | Opens `http://<address>` in the default browser. Enabled only while the server runs. |
 
 ### Status colors
 

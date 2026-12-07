@@ -15,6 +15,7 @@
   "actions.add_folder": "Add folder",
   "actions.clear": "Clear",
   "actions.copy_address": "Copy address",
+  "actions.open_address": "Open in browser",
   "message.copied": "Address copied",
   "web.title": "Local Share",
   "web.heading": "Shared files and folders",

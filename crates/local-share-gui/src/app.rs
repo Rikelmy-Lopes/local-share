@@ -234,7 +234,7 @@ impl eframe::App for LocalShareApp {
                 {
                     let _ = self.send(ClearEntries);
                 }
-                let address = snapshot.status.address().map(str::to_owned);
+                let address = snapshot.status.address();
                 if ui
                     .add_enabled(
                         address.is_some(),
@@ -243,8 +243,20 @@ impl eframe::App for LocalShareApp {
                     .clicked()
                 {
                     if let Some(address) = address {
-                        ui.ctx().copy_text(address);
+                        ui.ctx().copy_text(address.to_owned());
                         self.info_message = Some(TextKey::MessageCopied);
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        address.is_some(),
+                        egui::Button::new(self.translator.translate(TextKey::ActionsOpenAddress)),
+                    )
+                    .clicked()
+                {
+                    if let Some(address) = address {
+                        ui.ctx()
+                            .open_url(egui::OpenUrl::new_tab(format!("http://{address}")));
                     }
                 }
             });
